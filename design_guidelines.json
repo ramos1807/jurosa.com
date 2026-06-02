@@ -1,0 +1,99 @@
+{
+  "theme": "dark",
+  "archetype": "5 (Luxury Fintech / Performance Pro Hybrid)",
+  "emotional_tone": "Professional, trustworthy, premium, fast, clear.",
+  "colors": {
+    "background": "#09090B",
+    "surface": "#141417",
+    "surface_elevated": "#27272A",
+    "primary": "#10B981",
+    "primary_hover": "#059669",
+    "danger": "#EF4444",
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#A1A1AA",
+    "text_tertiary": "#71717A",
+    "border": "#27272A",
+    "border_focus": "#10B981"
+  },
+  "typography": {
+    "headings": {
+      "family": "Outfit, sans-serif",
+      "weight": "600",
+      "tracking": "tracking-tight"
+    },
+    "body": {
+      "family": "Manrope, sans-serif",
+      "weight": "400",
+      "tracking": "tracking-normal"
+    },
+    "monospace": {
+      "family": "'JetBrains Mono', monospace",
+      "usage": "Use strictly for all financial values, dates, percentages, and check numbers. Enhances tabular alignment and tactical precision.",
+      "weight": "500"
+    },
+    "sizes": {
+      "h1": "text-3xl sm:text-4xl",
+      "h2": "text-2xl sm:text-3xl",
+      "h3": "text-xl",
+      "h4": "text-lg",
+      "body": "text-base",
+      "small": "text-sm",
+      "tiny": "text-xs uppercase tracking-[0.15em]"
+    }
+  },
+  "layout": {
+    "spacing_scale": "Use generous padding: p-4, p-6. For bottom padding in scrollable areas, add pb-24 to account for the bottom nav bar.",
+    "container": "Mobile-first PWA wrapper: w-full max-w-md mx-auto h-[100dvh] bg-[#09090B] flex flex-col relative shadow-2xl sm:border sm:border-zinc-800",
+    "cards": "Flat surfaces with 1px border. Use bg-[#141417] border border-zinc-800 rounded-2xl p-5. Avoid generic box-shadows; use subtle inner borders.",
+    "bottom_nav": "Fixed bottom, backdrop-blur-xl bg-[#0A0A0C]/80 border-t border-zinc-800. Must have 4-5 clearly defined icons with labels. Active state must use primary color.",
+    "bento_grid": "For dashboard: Use 'Control Room' dense grid. 2 columns for smaller widgets, full width for main summary charts. gap-4."
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-emerald-500 text-zinc-950 font-semibold rounded-xl py-4 px-6 hover:bg-emerald-600 transition-colors active:scale-[0.98]",
+      "secondary": "bg-zinc-800 text-white font-semibold rounded-xl py-4 px-6 hover:bg-zinc-700 transition-colors border border-zinc-700",
+      "ghost": "text-zinc-400 hover:text-white transition-colors"
+    },
+    "inputs": {
+      "style": "bg-[#09090B] border border-zinc-800 rounded-xl px-4 py-3.5 text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all text-base",
+      "currency_input": "Large text (text-2xl font-mono). No background, border-b only, or contained in a prominent card."
+    },
+    "badges": {
+      "style": "px-2.5 py-1 rounded-md text-xs font-semibold uppercase tracking-wider",
+      "success": "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20",
+      "pending": "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+    },
+    "modals_sheets": {
+      "style": "bg-[#141417] border-t border-zinc-800 rounded-t-3xl. Use drag handle line at the top. Use for adding a check, selecting a client, or viewing receipt."
+    }
+  },
+  "icons": {
+    "library": "@phosphor-icons/react",
+    "style": "weight='regular' for inactive, weight='fill' for active tabs or critical actions.",
+    "examples": "Receipt, Users, Calculator, ChartLineUp, CurrencyDollar, Copy, ShareNetwork"
+  },
+  "media": {
+    "images": [
+      {
+        "category": "dashboard_header_background",
+        "url": "https://images.unsplash.com/photo-1707430393809-784967fe6fee?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzN8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGRhcmslMjBncmVlbiUyMGZpbmFuY2lhbCUyMGJhY2tncm91bmR8ZW58MHx8fHwxNzgwNDA3NDg5fDA&ixlib=rb-4.1.0&q=85",
+        "description": "Abstract dark green wavy background. Use with low opacity (bg-black/80 overlay) in the dashboard header to provide a premium fintech feel."
+      }
+    ]
+  },
+  "micro_interactions": {
+    "hover": "Subtle translation (-translate-y-[1px]) for cards, background lightening for buttons.",
+    "active": "Scale down buttons (active:scale-[0.98]) for tactile feel mimicking mobile apps.",
+    "page_transition": "Framer motion opacity and y-axis slight slide (y: 10 to y: 0) for entering screens."
+  },
+  "instructions_to_main_agent": [
+    "You are building a mobile web application using React.js, Tailwind, and Shadcn that visually acts as a native mobile app. Keep the max-w-md constraint to simulate a phone screen.",
+    "Apply Outfit for headings, Manrope for body, and JetBrains Mono exclusively for numbers (amounts, percentages, days, phone numbers, CPFs).",
+    "Format all currency values in Brazilian Real standard: 'R$ 1.500,00'. Do not use generic $. Ensure comma is used for decimals and dot for thousands.",
+    "Provide smooth bottom navigation bar fixed at the bottom with screens: Dashboard, Nova Operação, Clientes, Histórico.",
+    "For 'Nova Operação', the UI must clearly display live updating totals: Amount, Days calculated from due date, Interest rate (daily/monthly toggle), Simple/Compound toggle, Interest Value, and Final Net Value.",
+    "For 'Múltiplos Cheques', implement a summary card pinned to the top or bottom displaying the sum of all checks added in the current operation.",
+    "For the 'Recibo' (Receipt) view, layout the details in a clean, high-contrast monospace table format and provide a 'Copiar' or 'Compartilhar' button.",
+    "Ensure all interactable elements (buttons, inputs, tabs, list items) have a 'data-testid' attribute in kebab-case."
+  ]
+}
