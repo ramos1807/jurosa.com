@@ -1,35 +1,59 @@
-# JUROS — Troca de Cheques
+# JUROS — Troca de Cheques & Empréstimos
 
-Mobile app (Expo / React Native + FastAPI + MongoDB) for Brazilian check discounting (troca de cheques) with live interest calculation.
+Mobile app (Expo / React Native + FastAPI + MongoDB) para serviços de factoring no Brasil: troca/desconto de cheques e empréstimos curtos, com cálculo de juros e prazos em tempo real e posição financeira consolidada da empresa.
 
-## Core features
-- **Painel (Dashboard)** — totals operated, interest earned, monthly stats, client count.
-- **Nova Operação** — multi-cheque calculator. Live calculation of days from operation date to vencimento, simple OR compound interest, monthly OR daily rate. Each cheque shows days, juros and líquido inline. Footer shows running total bruto/juros/líquido.
-- **Clientes** — register/list/delete clients (nome, CPF, telefone) with masked inputs.
-- **Histórico** — list of past operations sorted by date. Tap to open receipt detail with share (native Share API) and delete.
-- **Operação detail / Recibo** — full breakdown per cheque, share as text.
+## Funcionalidades principais
 
-## Interest math (server-side `/api/calc`)
-- Days = `vencimento - data_operacao` (clamped >= 0)
-- Monthly rate, simples: `valor * taxa * (dias/30)`
-- Monthly rate, composto: `valor * ((1+taxa)^(dias/30) - 1)`
-- Daily rate, simples: `valor * taxa * dias`
-- Daily rate, composto: `valor * ((1+taxa)^dias - 1)`
-- Líquido = valor − juros
+### Painel (Dashboard)
+Visão consolidada da operação:
+- **Capital emprestado (líquido)** — líquido pago em trocas de cheques + principal de empréstimos.
+- **Saldo a receber** — face dos cheques + saldo de empréstimos abertos (principal + juros).
+- **Resultado líquido da empresa** = Juros recebidos − Despesas.
+- **Juros recebidos / a receber / Despesas** — breakdown.
+- Cartões separados para Cheques, Empréstimos e Mês corrente.
+
+### Cheques (Troca)
+- Múltiplos cheques numa única operação com botão tracejado "Adicionar mais um cheque".
+- Toggle Simples/Composto e Mensal/Diária. Data da operação configurável.
+- Campo de **Despesa** opcional (somada às despesas da empresa).
+- "Resumo da Operação" final mostra:
+  - Total dos cheques **sem juros** (face value)
+  - Juros aplicados
+  - Despesa (se houver)
+  - **Valor a pagar ao cliente (com juros descontado)** — em destaque verde
+
+### Empréstimo (novo)
+- Aba dedicada com lista (status aberto/quitado) + resumo de capital e a receber.
+- Formulário: valor, prazo em dias, taxa, tipo de juros (simples/composto), período (mensal/diária), despesa, observações.
+- Simulação em tempo real: **Valor sem juros**, **Juros**, **Valor a receber no vencimento (com juros)** + data de vencimento.
+- Tela de detalhe: cabeçalho colorido por status, ações **Marcar como Quitado / Reabrir**, compartilhar recibo, excluir.
+
+### Clientes & Histórico
+- CRUD de clientes com máscaras CPF/telefone, picker reutilizado nas operações.
+- Histórico de operações de cheques com badge SIMPLES/COMPOSTO; detalhe com share/excluir.
+
+## Cálculo de juros (server-side `/api/calc` e `/api/emprestimos/calc`)
+- `dias = max(0, vencimento − data_operacao)`
+- Mensal simples: `valor · taxa · (dias/30)`
+- Mensal composto: `valor · ((1+taxa)^(dias/30) − 1)`
+- Diária simples: `valor · taxa · dias`
+- Diária composto: `valor · ((1+taxa)^dias − 1)`
+- Cheques: líquido = bruto − juros.  Empréstimo: total = principal + juros.
 
 ## API
-| Method | Path | Purpose |
+| Método | Path | Propósito |
 |---|---|---|
 | GET | /api/ | health |
-| POST | /api/calc | live preview (no persistence) |
-| GET/POST | /api/clients | list / create |
-| DELETE | /api/clients/{id} | delete |
-| GET/POST | /api/operations | list / create |
-| GET | /api/operations/{id} | get by id |
-| DELETE | /api/operations/{id} | delete |
-| GET | /api/dashboard | aggregated stats |
+| POST | /api/calc | preview cheques |
+| GET/POST/DELETE | /api/clients | CRUD clientes |
+| GET/POST/DELETE | /api/operations | CRUD operações de cheques |
+| GET | /api/operations/{id} | detalhe |
+| POST | /api/emprestimos/calc | simulação |
+| GET/POST/DELETE | /api/emprestimos | CRUD empréstimos |
+| GET | /api/emprestimos/{id} | detalhe |
+| POST | /api/emprestimos/{id}/quitar | marca como pago |
+| POST | /api/emprestimos/{id}/reabrir | volta a aberto |
+| GET | /api/dashboard | métricas consolidadas |
 
 ## Tech
-- Backend: FastAPI + Motor (async MongoDB). All routes prefixed `/api`. UUID ids (no Mongo `_id` leakage).
-- Frontend: Expo Router (tabs + dynamic route), Ionicons, dark theme green accents, monospace numerics, BRL formatting.
-- No external integrations / no auth.
+Backend: FastAPI + Motor (async MongoDB), UUID, sem leak de `_id`. Frontend: Expo Router SDK 54, Ionicons, tema dark com verde fintech, monospace para valores, BRL (R$ 1.234,56). Sem autenticação. Sem integrações externas.
