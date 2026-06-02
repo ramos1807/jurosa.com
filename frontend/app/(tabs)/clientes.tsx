@@ -1,0 +1,274 @@
+import { useCallback, useState } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  Alert,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+
+import { api, Client } from "@/src/lib/api";
+import { formatCPF, formatPhone } from "@/src/lib/format";
+import { colors, radius, space } from "@/src/lib/theme";
+
+export default function Clientes() {
+  const [clientes, setClientes] = useState<Client[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showAdd, setShowAdd] = useState(false);
+  const [nome, setNome] = useState("");
+  const [cpf, setCpf] = useState("");
+  const [telefone, setTelefone] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api.listClients();
+      setClientes(list);
+    } catch (e) {
+      console.warn(e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const addClient = async () => {
+    if (!nome.trim()) {
+      Alert.alert("Atenção", "Informe o nome do cliente.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createClient({ nome: nome.trim(), cpf, telefone });
+      setNome("");
+      setCpf("");
+      setTelefone("");
+      setShowAdd(false);
+      await load();
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteClient = (c: Client) => {
+    Alert.alert("Excluir cliente?", c.nome, [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Excluir",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await api.deleteClient(c.id);
+            load();
+          } catch (e: any) {
+            Alert.alert("Erro", e?.message ?? "Falha");
+          }
+        },
+      },
+    ]);
+  };
+
+  return (
+    <SafeAreaView style={styles.safe} edges={["top"]}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.title}>Clientes</Text>
+          <Text style={styles.subtitle}>{clientes.length} cadastrados</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.addFab}
+          onPress={() => setShowAdd(true)}
+          testID="btn-add-cliente"
+        >
+          <Ionicons name="add" size={22} color="#0a0a0a" />
+        </TouchableOpacity>
+      </View>
+
+      <FlatList
+        data={clientes}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
+        ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+        ListEmptyComponent={
+          !loading ? (
+            <View style={styles.empty}>
+              <Ionicons name="people-outline" size={48} color={colors.textTertiary} />
+              <Text style={styles.emptyText}>Nenhum cliente ainda</Text>
+              <Text style={styles.emptyHint}>Toque em + para cadastrar</Text>
+            </View>
+          ) : null
+        }
+        renderItem={({ item }) => (
+          <View style={styles.card} testID={`cliente-${item.id}`}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{item.nome.charAt(0).toUpperCase()}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardName}>{item.nome}</Text>
+              <Text style={styles.cardMeta}>
+                {item.cpf || "—"} {item.telefone ? ` · ${item.telefone}` : ""}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => deleteClient(item)} testID={`del-cliente-${item.id}`}>
+              <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
+        )}
+      />
+
+      <Modal visible={showAdd} animationType="slide" transparent onRequestClose={() => setShowAdd(false)}>
+        <KeyboardAvoidingView
+          style={styles.modalBg}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <TouchableOpacity style={styles.modalBackdrop} onPress={() => setShowAdd(false)} />
+          <View style={styles.modalSheet}>
+            <View style={styles.dragHandle} />
+            <Text style={styles.modalTitle}>Novo Cliente</Text>
+
+            <Text style={styles.fieldLabel}>Nome*</Text>
+            <TextInput
+              style={styles.input}
+              value={nome}
+              onChangeText={setNome}
+              placeholder="Nome completo"
+              placeholderTextColor={colors.textTertiary}
+              testID="modal-cliente-nome"
+            />
+
+            <Text style={styles.fieldLabel}>CPF</Text>
+            <TextInput
+              style={styles.input}
+              value={cpf}
+              onChangeText={(t) => setCpf(formatCPF(t))}
+              keyboardType="numeric"
+              placeholder="000.000.000-00"
+              placeholderTextColor={colors.textTertiary}
+              testID="modal-cliente-cpf"
+            />
+
+            <Text style={styles.fieldLabel}>Telefone</Text>
+            <TextInput
+              style={styles.input}
+              value={telefone}
+              onChangeText={(t) => setTelefone(formatPhone(t))}
+              keyboardType="numeric"
+              placeholder="(11) 99999-9999"
+              placeholderTextColor={colors.textTertiary}
+              testID="modal-cliente-tel"
+            />
+
+            <TouchableOpacity
+              style={[styles.saveBtn, saving && { opacity: 0.6 }]}
+              disabled={saving}
+              onPress={addClient}
+              testID="modal-cliente-salvar"
+            >
+              <Text style={styles.saveBtnText}>Salvar</Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    padding: space.lg,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  title: { color: colors.textPrimary, fontSize: 28, fontWeight: "700", letterSpacing: -0.5 },
+  subtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 4 },
+  addFab: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "rgba(16,185,129,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "rgba(16,185,129,0.25)",
+  },
+  avatarText: { color: colors.primary, fontSize: 16, fontWeight: "700" },
+  cardName: { color: colors.textPrimary, fontSize: 15, fontWeight: "600" },
+  cardMeta: { color: colors.textTertiary, fontSize: 12, fontFamily: "monospace", marginTop: 2 },
+  empty: { alignItems: "center", marginTop: 80, gap: 8 },
+  emptyText: { color: colors.textSecondary, fontSize: 14, fontWeight: "600", marginTop: 8 },
+  emptyHint: { color: colors.textTertiary, fontSize: 12 },
+  modalBg: { flex: 1, justifyContent: "flex-end" },
+  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" },
+  modalSheet: {
+    backgroundColor: colors.surface,
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    padding: space.xl,
+    paddingBottom: space.xxl,
+  },
+  dragHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: "center",
+    marginBottom: space.lg,
+  },
+  modalTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "700", marginBottom: space.lg },
+  fieldLabel: { color: colors.textSecondary, fontSize: 12, marginBottom: 6, marginTop: 8 },
+  input: {
+    backgroundColor: colors.inputBg,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    color: colors.textPrimary,
+    fontSize: 15,
+  },
+  saveBtn: {
+    marginTop: space.lg,
+    backgroundColor: colors.primary,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    alignItems: "center",
+  },
+  saveBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
+});
