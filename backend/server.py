@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
 import uuid
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone, date, timedelta
 
 
 ROOT_DIR = Path(__file__).parent
@@ -41,7 +41,7 @@ class Cheque(BaseModel):
     numero: Optional[str] = ""
     banco: Optional[str] = ""
     valor: float
-    vencimento: str  # ISO date string YYYY-MM-DD
+    vencimento: str  # ISO YYYY-MM-DD
     dias: int = 0
     juros: float = 0.0
     liquido: float = 0.0
@@ -52,9 +52,10 @@ class OperacaoCreate(BaseModel):
     client_name: Optional[str] = ""
     cheques: List[Cheque]
     tipo_juros: Literal["simples", "composto"] = "simples"
-    taxa: float  # percentual ex 5.0
+    taxa: float
     periodo_taxa: Literal["mensal", "diaria"] = "mensal"
-    data_operacao: Optional[str] = None  # YYYY-MM-DD
+    data_operacao: Optional[str] = None
+    despesa: Optional[float] = 0.0
     observacoes: Optional[str] = ""
 
 
@@ -67,49 +68,75 @@ class Operacao(BaseModel):
     taxa: float
     periodo_taxa: str
     data_operacao: str
+    despesa: float = 0.0
     observacoes: Optional[str] = ""
-    total_bruto: float
-    total_juros: float
-    total_liquido: float
+    total_bruto: float       # soma face value (sem juros)
+    total_juros: float       # juros descontados
+    total_liquido: float     # bruto - juros (entregue ao cliente)
     dias_medio: float
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
-# ---------- Calculation helpers ----------
+class EmprestimoCreate(BaseModel):
+    client_id: Optional[str] = None
+    client_name: Optional[str] = ""
+    valor_principal: float
+    taxa: float
+    periodo_taxa: Literal["mensal", "diaria"] = "mensal"
+    tipo_juros: Literal["simples", "composto"] = "simples"
+    data_emprestimo: Optional[str] = None  # YYYY-MM-DD
+    prazo_dias: int
+    despesa: Optional[float] = 0.0
+    observacoes: Optional[str] = ""
+
+
+class Emprestimo(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    client_id: Optional[str] = None
+    client_name: Optional[str] = ""
+    valor_principal: float
+    taxa: float
+    periodo_taxa: str
+    tipo_juros: str
+    data_emprestimo: str
+    prazo_dias: int
+    data_vencimento: str
+    juros_total: float
+    valor_total: float       # principal + juros (cliente devolve no vencimento)
+    despesa: float = 0.0
+    observacoes: Optional[str] = ""
+    status: Literal["aberto", "quitado"] = "aberto"
+    data_quitacao: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+# ---------- Helpers ----------
 def _parse_date(s: str) -> date:
     return datetime.fromisoformat(s).date() if "T" in s else datetime.strptime(s, "%Y-%m-%d").date()
 
 
-def calcular_cheque(valor: float, dias: int, taxa: float, tipo_juros: str, periodo_taxa: str) -> dict:
-    """Retorna dict com juros, liquido. taxa em percent (5.0 = 5%)."""
+def calcular_juros(valor: float, dias: int, taxa: float, tipo_juros: str, periodo_taxa: str) -> float:
     if dias < 0:
         dias = 0
-    # Taxa diária equivalente
     if periodo_taxa == "mensal":
-        taxa_mensal = taxa / 100.0
+        i = taxa / 100.0
         if tipo_juros == "simples":
-            # juros simples mensal pro-rata diário
-            juros = valor * taxa_mensal * (dias / 30.0)
+            juros = valor * i * (dias / 30.0)
         else:
-            # composto: valor * ((1+i)^(d/30) - 1)
-            fator = (1 + taxa_mensal) ** (dias / 30.0)
-            juros = valor * (fator - 1)
-    else:  # diaria
-        taxa_diaria = taxa / 100.0
+            juros = valor * (((1 + i) ** (dias / 30.0)) - 1)
+    else:
+        i = taxa / 100.0
         if tipo_juros == "simples":
-            juros = valor * taxa_diaria * dias
+            juros = valor * i * dias
         else:
-            fator = (1 + taxa_diaria) ** dias
-            juros = valor * (fator - 1)
-    juros = round(juros, 2)
-    liquido = round(valor - juros, 2)
-    return {"juros": juros, "liquido": liquido}
+            juros = valor * (((1 + i) ** dias) - 1)
+    return round(juros, 2)
 
 
 # ---------- Routes ----------
 @api_router.get("/")
 async def root():
-    return {"message": "Troca de Cheques API"}
+    return {"message": "JUROS API"}
 
 
 # Clients
@@ -134,7 +161,7 @@ async def delete_client(client_id: str):
     return {"ok": True}
 
 
-# Operações
+# Operações (Troca de Cheques)
 class CalcRequest(BaseModel):
     cheques: List[Cheque]
     tipo_juros: Literal["simples", "composto"] = "simples"
@@ -149,20 +176,19 @@ async def calc_preview(req: CalcRequest):
     cheques_out = []
     total_bruto = 0.0
     total_juros = 0.0
-    total_dias_valor = 0.0  # soma(valor*dias) para média ponderada
+    total_dias_valor = 0.0
     for ch in req.cheques:
         venc = _parse_date(ch.vencimento)
-        dias = (venc - base).days
-        if dias < 0:
-            dias = 0
-        r = calcular_cheque(ch.valor, dias, req.taxa, req.tipo_juros, req.periodo_taxa)
+        dias = max(0, (venc - base).days)
+        juros = calcular_juros(ch.valor, dias, req.taxa, req.tipo_juros, req.periodo_taxa)
+        liquido = round(ch.valor - juros, 2)
         out = ch.dict()
         out["dias"] = dias
-        out["juros"] = r["juros"]
-        out["liquido"] = r["liquido"]
+        out["juros"] = juros
+        out["liquido"] = liquido
         cheques_out.append(out)
         total_bruto += ch.valor
-        total_juros += r["juros"]
+        total_juros += juros
         total_dias_valor += ch.valor * dias
     total_liquido = round(total_bruto - total_juros, 2)
     dias_medio = round(total_dias_valor / total_bruto, 1) if total_bruto > 0 else 0.0
@@ -178,27 +204,26 @@ async def calc_preview(req: CalcRequest):
 @api_router.post("/operations", response_model=Operacao)
 async def create_operation(payload: OperacaoCreate):
     base = _parse_date(payload.data_operacao) if payload.data_operacao else datetime.now(timezone.utc).date()
-    enriched_cheques: List[Cheque] = []
+    enriched: List[Cheque] = []
     total_bruto = 0.0
     total_juros = 0.0
     total_dias_valor = 0.0
     for ch in payload.cheques:
         venc = _parse_date(ch.vencimento)
-        dias = (venc - base).days
-        if dias < 0:
-            dias = 0
-        r = calcular_cheque(ch.valor, dias, payload.taxa, payload.tipo_juros, payload.periodo_taxa)
-        enriched_cheques.append(Cheque(
+        dias = max(0, (venc - base).days)
+        juros = calcular_juros(ch.valor, dias, payload.taxa, payload.tipo_juros, payload.periodo_taxa)
+        liquido = round(ch.valor - juros, 2)
+        enriched.append(Cheque(
             numero=ch.numero or "",
             banco=ch.banco or "",
             valor=ch.valor,
             vencimento=ch.vencimento,
             dias=dias,
-            juros=r["juros"],
-            liquido=r["liquido"],
+            juros=juros,
+            liquido=liquido,
         ))
         total_bruto += ch.valor
-        total_juros += r["juros"]
+        total_juros += juros
         total_dias_valor += ch.valor * dias
 
     total_liquido = round(total_bruto - total_juros, 2)
@@ -207,11 +232,12 @@ async def create_operation(payload: OperacaoCreate):
     op = Operacao(
         client_id=payload.client_id,
         client_name=payload.client_name or "",
-        cheques=enriched_cheques,
+        cheques=enriched,
         tipo_juros=payload.tipo_juros,
         taxa=payload.taxa,
         periodo_taxa=payload.periodo_taxa,
         data_operacao=base.isoformat(),
+        despesa=round(payload.despesa or 0.0, 2),
         observacoes=payload.observacoes or "",
         total_bruto=round(total_bruto, 2),
         total_juros=round(total_juros, 2),
@@ -244,30 +270,168 @@ async def delete_operation(op_id: str):
     return {"ok": True}
 
 
+# Empréstimos
+class EmprestimoCalcRequest(BaseModel):
+    valor_principal: float
+    taxa: float
+    periodo_taxa: Literal["mensal", "diaria"] = "mensal"
+    tipo_juros: Literal["simples", "composto"] = "simples"
+    prazo_dias: int
+    data_emprestimo: Optional[str] = None
+
+
+@api_router.post("/emprestimos/calc")
+async def calc_emprestimo(req: EmprestimoCalcRequest):
+    base = _parse_date(req.data_emprestimo) if req.data_emprestimo else datetime.now(timezone.utc).date()
+    venc = base + timedelta(days=req.prazo_dias)
+    juros = calcular_juros(req.valor_principal, req.prazo_dias, req.taxa, req.tipo_juros, req.periodo_taxa)
+    return {
+        "valor_principal": round(req.valor_principal, 2),
+        "juros_total": juros,
+        "valor_total": round(req.valor_principal + juros, 2),
+        "data_vencimento": venc.isoformat(),
+        "prazo_dias": req.prazo_dias,
+    }
+
+
+@api_router.post("/emprestimos", response_model=Emprestimo)
+async def create_emprestimo(payload: EmprestimoCreate):
+    base = _parse_date(payload.data_emprestimo) if payload.data_emprestimo else datetime.now(timezone.utc).date()
+    venc = base + timedelta(days=payload.prazo_dias)
+    juros = calcular_juros(payload.valor_principal, payload.prazo_dias, payload.taxa, payload.tipo_juros, payload.periodo_taxa)
+    e = Emprestimo(
+        client_id=payload.client_id,
+        client_name=payload.client_name or "",
+        valor_principal=round(payload.valor_principal, 2),
+        taxa=payload.taxa,
+        periodo_taxa=payload.periodo_taxa,
+        tipo_juros=payload.tipo_juros,
+        data_emprestimo=base.isoformat(),
+        prazo_dias=payload.prazo_dias,
+        data_vencimento=venc.isoformat(),
+        juros_total=juros,
+        valor_total=round(payload.valor_principal + juros, 2),
+        despesa=round(payload.despesa or 0.0, 2),
+        observacoes=payload.observacoes or "",
+        status="aberto",
+    )
+    await db.emprestimos.insert_one(e.dict())
+    return e
+
+
+@api_router.get("/emprestimos", response_model=List[Emprestimo])
+async def list_emprestimos():
+    rows = await db.emprestimos.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    return [Emprestimo(**r) for r in rows]
+
+
+@api_router.get("/emprestimos/{eid}", response_model=Emprestimo)
+async def get_emprestimo(eid: str):
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    return Emprestimo(**row)
+
+
+@api_router.post("/emprestimos/{eid}/quitar", response_model=Emprestimo)
+async def quitar_emprestimo(eid: str):
+    now = datetime.now(timezone.utc).date().isoformat()
+    res = await db.emprestimos.update_one(
+        {"id": eid},
+        {"$set": {"status": "quitado", "data_quitacao": now}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    return Emprestimo(**row)
+
+
+@api_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
+async def reabrir_emprestimo(eid: str):
+    res = await db.emprestimos.update_one(
+        {"id": eid},
+        {"$set": {"status": "aberto", "data_quitacao": None}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    return Emprestimo(**row)
+
+
+@api_router.delete("/emprestimos/{eid}")
+async def delete_emprestimo(eid: str):
+    res = await db.emprestimos.delete_one({"id": eid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    return {"ok": True}
+
+
+# Dashboard
 @api_router.get("/dashboard")
 async def dashboard():
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
-    total_operado = sum(o.get("total_bruto", 0) for o in ops)
-    total_juros = sum(o.get("total_juros", 0) for o in ops)
-    total_liquido = sum(o.get("total_liquido", 0) for o in ops)
-    total_ops = len(ops)
+    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+
+    # Cheques (já entregues como troca = capital saiu hoje no líquido)
+    op_total_bruto = sum(o.get("total_bruto", 0) for o in ops)
+    op_total_juros = sum(o.get("total_juros", 0) for o in ops)
+    op_total_liquido = sum(o.get("total_liquido", 0) for o in ops)
+    op_despesas = sum(o.get("despesa", 0) for o in ops)
+
+    # Empréstimos
+    emp_principal = sum(e.get("valor_principal", 0) for e in emps)
+    emp_juros = sum(e.get("juros_total", 0) for e in emps)
+    emp_despesas = sum(e.get("despesa", 0) for e in emps)
+    emp_aberto_principal = sum(e.get("valor_principal", 0) for e in emps if e.get("status") == "aberto")
+    emp_aberto_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "aberto")
+    emp_quitado_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "quitado")
+
+    # Capital emprestado líquido = líquido pago em troca de cheques + principal de empréstimos
+    capital_emprestado = round(op_total_liquido + emp_principal, 2)
+
+    # Saldo a receber (face dos cheques + saldo dos empréstimos abertos)
+    saldo_a_receber = round(op_total_bruto + emp_aberto_principal + emp_aberto_juros, 2)
+
+    # Juros: dos cheques (já contabilizados) + dos empréstimos quitados
+    juros_total = round(op_total_juros + emp_quitado_juros, 2)
+    juros_a_receber = round(emp_aberto_juros, 2)
+
+    despesas_total = round(op_despesas + emp_despesas, 2)
+    liquido_empresa = round(juros_total - despesas_total, 2)
+
+    # Mês corrente
+    now = datetime.now(timezone.utc)
+    prefix = f"{now.year:04d}-{now.month:02d}"
+    mes_ops = [o for o in ops if o.get("created_at", "").startswith(prefix)]
+    mes_emps = [e for e in emps if e.get("created_at", "").startswith(prefix)]
+    mes_juros = sum(o.get("total_juros", 0) for o in mes_ops) + sum(e.get("juros_total", 0) for e in mes_emps if e.get("status") == "quitado")
+    mes_volume = sum(o.get("total_bruto", 0) for o in mes_ops) + sum(e.get("valor_principal", 0) for e in mes_emps)
+
     total_clients = await db.clients.count_documents({})
 
-    # Mês atual
-    now = datetime.now(timezone.utc)
-    mes_ops = [o for o in ops if o.get("created_at", "").startswith(f"{now.year:04d}-{now.month:02d}")]
-    mes_total = sum(o.get("total_bruto", 0) for o in mes_ops)
-    mes_juros = sum(o.get("total_juros", 0) for o in mes_ops)
-
     return {
-        "total_operado": round(total_operado, 2),
-        "total_juros": round(total_juros, 2),
-        "total_liquido": round(total_liquido, 2),
-        "total_operacoes": total_ops,
-        "total_clientes": total_clients,
-        "mes_total": round(mes_total, 2),
+        # capital
+        "capital_emprestado": capital_emprestado,
+        "saldo_a_receber": saldo_a_receber,
+        "juros_total": juros_total,
+        "juros_a_receber": juros_a_receber,
+        "despesas_total": despesas_total,
+        "liquido_empresa": liquido_empresa,
+        # breakdown
+        "cheques_operado": round(op_total_bruto, 2),
+        "cheques_juros": round(op_total_juros, 2),
+        "cheques_liquido": round(op_total_liquido, 2),
+        "cheques_qtd": len(ops),
+        "emprestimos_principal": round(emp_principal, 2),
+        "emprestimos_juros": round(emp_juros, 2),
+        "emprestimos_qtd": len(emps),
+        "emprestimos_abertos": sum(1 for e in emps if e.get("status") == "aberto"),
+        # mês
+        "mes_volume": round(mes_volume, 2),
         "mes_juros": round(mes_juros, 2),
-        "mes_operacoes": len(mes_ops),
+        "mes_operacoes": len(mes_ops) + len(mes_emps),
+        # extras
+        "total_clientes": total_clients,
     }
 
 

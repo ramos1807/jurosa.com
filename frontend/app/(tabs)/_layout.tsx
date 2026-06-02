@@ -18,9 +18,9 @@ export default function TabsLayout() {
           paddingBottom: 28,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: "600",
-          letterSpacing: 0.3,
+          letterSpacing: 0.2,
         },
       }}
     >
@@ -31,17 +31,24 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons name={focused ? "stats-chart" : "stats-chart-outline"} size={22} color={color} />
           ),
-          tabBarTestID: "tab-dashboard",
         }}
       />
       <Tabs.Screen
         name="nova"
         options={{
-          title: "Nova",
+          title: "Cheques",
           tabBarIcon: ({ color, focused }) => (
             <Ionicons name={focused ? "calculator" : "calculator-outline"} size={24} color={color} />
           ),
-          tabBarTestID: "tab-nova",
+        }}
+      />
+      <Tabs.Screen
+        name="emprestimos"
+        options={{
+          title: "Empréstimo",
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons name={focused ? "cash" : "cash-outline"} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
@@ -51,7 +58,6 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons name={focused ? "people" : "people-outline"} size={22} color={color} />
           ),
-          tabBarTestID: "tab-clientes",
         }}
       />
       <Tabs.Screen
@@ -61,7 +67,6 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons name={focused ? "time" : "time-outline"} size={22} color={color} />
           ),
-          tabBarTestID: "tab-historico",
         }}
       />
     </Tabs>

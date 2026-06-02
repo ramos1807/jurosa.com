@@ -1,4 +1,4 @@
-// Thin API wrapper for the Troca de Cheques backend.
+// Thin API wrapper for the JUROS backend.
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -16,7 +16,7 @@ export type Cheque = {
   numero?: string;
   banco?: string;
   valor: number;
-  vencimento: string; // YYYY-MM-DD
+  vencimento: string;
   dias?: number;
   juros?: number;
   liquido?: number;
@@ -39,6 +39,7 @@ export type Operacao = {
   taxa: number;
   periodo_taxa: "mensal" | "diaria";
   data_operacao: string;
+  despesa?: number;
   observacoes?: string;
   total_bruto: number;
   total_juros: number;
@@ -47,8 +48,48 @@ export type Operacao = {
   created_at: string;
 };
 
+export type Emprestimo = {
+  id: string;
+  client_id?: string | null;
+  client_name?: string;
+  valor_principal: number;
+  taxa: number;
+  periodo_taxa: "mensal" | "diaria";
+  tipo_juros: "simples" | "composto";
+  data_emprestimo: string;
+  prazo_dias: number;
+  data_vencimento: string;
+  juros_total: number;
+  valor_total: number;
+  despesa?: number;
+  observacoes?: string;
+  status: "aberto" | "quitado";
+  data_quitacao?: string | null;
+  created_at: string;
+};
+
+export type DashboardStats = {
+  capital_emprestado: number;
+  saldo_a_receber: number;
+  juros_total: number;
+  juros_a_receber: number;
+  despesas_total: number;
+  liquido_empresa: number;
+  cheques_operado: number;
+  cheques_juros: number;
+  cheques_liquido: number;
+  cheques_qtd: number;
+  emprestimos_principal: number;
+  emprestimos_juros: number;
+  emprestimos_qtd: number;
+  emprestimos_abertos: number;
+  mes_volume: number;
+  mes_juros: number;
+  mes_operacoes: number;
+  total_clientes: number;
+};
+
 export const api = {
-  // calc preview
   calc: (body: {
     cheques: Cheque[];
     tipo_juros: "simples" | "composto";
@@ -73,7 +114,7 @@ export const api = {
   deleteClient: (id: string) =>
     fetch(url(`/clients/${id}`), { method: "DELETE" }).then(handle),
 
-  // operations
+  // operations (troca de cheques)
   listOperations: (): Promise<Operacao[]> => fetch(url("/operations")).then(handle),
   getOperation: (id: string): Promise<Operacao> =>
     fetch(url(`/operations/${id}`)).then(handle),
@@ -85,6 +126,7 @@ export const api = {
     taxa: number;
     periodo_taxa: "mensal" | "diaria";
     data_operacao?: string;
+    despesa?: number;
     observacoes?: string;
   }): Promise<Operacao> =>
     fetch(url("/operations"), {
@@ -95,15 +137,52 @@ export const api = {
   deleteOperation: (id: string) =>
     fetch(url(`/operations/${id}`), { method: "DELETE" }).then(handle),
 
-  // dashboard
-  dashboard: (): Promise<{
-    total_operado: number;
-    total_juros: number;
-    total_liquido: number;
-    total_operacoes: number;
-    total_clientes: number;
-    mes_total: number;
-    mes_juros: number;
-    mes_operacoes: number;
-  }> => fetch(url("/dashboard")).then(handle),
+  // empréstimos
+  calcEmprestimo: (body: {
+    valor_principal: number;
+    taxa: number;
+    periodo_taxa: "mensal" | "diaria";
+    tipo_juros: "simples" | "composto";
+    prazo_dias: number;
+    data_emprestimo?: string;
+  }): Promise<{
+    valor_principal: number;
+    juros_total: number;
+    valor_total: number;
+    data_vencimento: string;
+    prazo_dias: number;
+  }> =>
+    fetch(url("/emprestimos/calc"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(handle),
+  listEmprestimos: (): Promise<Emprestimo[]> => fetch(url("/emprestimos")).then(handle),
+  getEmprestimo: (id: string): Promise<Emprestimo> =>
+    fetch(url(`/emprestimos/${id}`)).then(handle),
+  createEmprestimo: (body: {
+    client_id?: string | null;
+    client_name?: string;
+    valor_principal: number;
+    taxa: number;
+    periodo_taxa: "mensal" | "diaria";
+    tipo_juros: "simples" | "composto";
+    data_emprestimo?: string;
+    prazo_dias: number;
+    despesa?: number;
+    observacoes?: string;
+  }): Promise<Emprestimo> =>
+    fetch(url("/emprestimos"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(handle),
+  quitarEmprestimo: (id: string): Promise<Emprestimo> =>
+    fetch(url(`/emprestimos/${id}/quitar`), { method: "POST" }).then(handle),
+  reabrirEmprestimo: (id: string): Promise<Emprestimo> =>
+    fetch(url(`/emprestimos/${id}/reabrir`), { method: "POST" }).then(handle),
+  deleteEmprestimo: (id: string) =>
+    fetch(url(`/emprestimos/${id}`), { method: "DELETE" }).then(handle),
+
+  dashboard: (): Promise<DashboardStats> => fetch(url("/dashboard")).then(handle),
 };

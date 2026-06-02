@@ -30,8 +30,8 @@ import { colors, radius, space } from "@/src/lib/theme";
 type ChequeDraft = {
   numero: string;
   banco: string;
-  valorText: string; // formatted
-  vencimentoText: string; // DD/MM/YYYY
+  valorText: string;
+  vencimentoText: string;
 };
 
 const emptyCheque = (): ChequeDraft => ({ numero: "", banco: "", valorText: "", vencimentoText: "" });
@@ -43,6 +43,7 @@ export default function NovaOperacao() {
   const [periodoTaxa, setPeriodoTaxa] = useState<"mensal" | "diaria">("mensal");
   const [taxaText, setTaxaText] = useState("5,00");
   const [dataOperacaoText, setDataOperacaoText] = useState(isoToBrDate(todayISO()));
+  const [despesaText, setDespesaText] = useState("");
   const [observacoes, setObservacoes] = useState("");
   const [clienteNome, setClienteNome] = useState("");
   const [clienteId, setClienteId] = useState<string | null>(null);
@@ -72,12 +73,13 @@ export default function NovaOperacao() {
     return Number.isFinite(n) ? n : 0;
   }, [taxaText]);
 
+  const despesaNum = useMemo(() => parseBRL(despesaText), [despesaText]);
+
   const dataOperacaoISO = useMemo(
     () => brDateToISO(dataOperacaoText) ?? todayISO(),
     [dataOperacaoText],
   );
 
-  // Build cheques payload for backend
   const buildPayloadCheques = useCallback((): Cheque[] => {
     return cheques
       .map((c) => {
@@ -94,10 +96,9 @@ export default function NovaOperacao() {
       .filter(Boolean) as Cheque[];
   }, [cheques]);
 
-  // Live recalculation (debounced via effect)
   useEffect(() => {
-    const validCheques = buildPayloadCheques();
-    if (validCheques.length === 0 || taxaNum <= 0) {
+    const valids = buildPayloadCheques();
+    if (valids.length === 0 || taxaNum <= 0) {
       setPreview(null);
       return;
     }
@@ -105,7 +106,7 @@ export default function NovaOperacao() {
     const t = setTimeout(async () => {
       try {
         const res = await api.calc({
-          cheques: validCheques,
+          cheques: valids,
           tipo_juros: tipoJuros,
           taxa: taxaNum,
           periodo_taxa: periodoTaxa,
@@ -147,11 +148,12 @@ export default function NovaOperacao() {
         taxa: taxaNum,
         periodo_taxa: periodoTaxa,
         data_operacao: dataOperacaoISO,
+        despesa: despesaNum,
         observacoes,
       });
-      // reset
       setCheques([emptyCheque()]);
       setObservacoes("");
+      setDespesaText("");
       setClienteNome("");
       setClienteId(null);
       setPreview(null);
@@ -162,6 +164,10 @@ export default function NovaOperacao() {
       setSaving(false);
     }
   };
+
+  const totalSemJuros = preview?.total_bruto ?? 0;
+  const totalJuros = preview?.total_juros ?? 0;
+  const totalLiquido = preview?.total_liquido ?? 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -174,8 +180,8 @@ export default function NovaOperacao() {
           keyboardShouldPersistTaps="handled"
           testID="nova-scroll"
         >
-          <Text style={styles.title}>Nova Operação</Text>
-          <Text style={styles.subtitle}>Calcule juros e líquido em tempo real</Text>
+          <Text style={styles.title}>Troca de Cheques</Text>
+          <Text style={styles.subtitle}>Adicione quantos cheques quiser na operação</Text>
 
           {/* Cliente */}
           <View style={styles.card}>
@@ -230,36 +236,16 @@ export default function NovaOperacao() {
 
             <Text style={styles.fieldLabel}>Tipo de juros</Text>
             <View style={styles.segmented}>
-              <Segment
-                active={tipoJuros === "simples"}
-                onPress={() => setTipoJuros("simples")}
-                label="Simples"
-                testID="seg-simples"
-              />
-              <Segment
-                active={tipoJuros === "composto"}
-                onPress={() => setTipoJuros("composto")}
-                label="Composto"
-                testID="seg-composto"
-              />
+              <Segment active={tipoJuros === "simples"} onPress={() => setTipoJuros("simples")} label="Simples" testID="seg-simples" />
+              <Segment active={tipoJuros === "composto"} onPress={() => setTipoJuros("composto")} label="Composto" testID="seg-composto" />
             </View>
 
             <View style={{ height: space.md }} />
 
             <Text style={styles.fieldLabel}>Período da taxa</Text>
             <View style={styles.segmented}>
-              <Segment
-                active={periodoTaxa === "mensal"}
-                onPress={() => setPeriodoTaxa("mensal")}
-                label="Mensal"
-                testID="seg-mensal"
-              />
-              <Segment
-                active={periodoTaxa === "diaria"}
-                onPress={() => setPeriodoTaxa("diaria")}
-                label="Diária"
-                testID="seg-diaria"
-              />
+              <Segment active={periodoTaxa === "mensal"} onPress={() => setPeriodoTaxa("mensal")} label="Mensal" testID="seg-mensal" />
+              <Segment active={periodoTaxa === "diaria"} onPress={() => setPeriodoTaxa("diaria")} label="Diária" testID="seg-diaria" />
             </View>
 
             <View style={styles.rowFields}>
@@ -291,16 +277,26 @@ export default function NovaOperacao() {
                 />
               </View>
             </View>
+
+            <Text style={[styles.fieldLabel, { marginTop: space.md }]}>Despesa da operação (opcional)</Text>
+            <View style={styles.inputWrap}>
+              <Text style={styles.prefix}>R$</Text>
+              <TextInput
+                style={[styles.input, { paddingLeft: 36 }]}
+                value={despesaText}
+                onChangeText={(t) => setDespesaText(formatCurrencyInput(t))}
+                keyboardType="numeric"
+                placeholder="0,00"
+                placeholderTextColor={colors.textTertiary}
+                testID="input-despesa"
+              />
+            </View>
           </View>
 
           {/* Cheques */}
           <View style={styles.card}>
             <View style={styles.sectionRow}>
-              <Text style={styles.section}>CHEQUES</Text>
-              <TouchableOpacity onPress={addCheque} style={styles.addBtn} testID="add-cheque">
-                <Ionicons name="add" size={16} color={colors.primary} />
-                <Text style={styles.addBtnText}>Adicionar</Text>
-              </TouchableOpacity>
+              <Text style={styles.section}>CHEQUES ({cheques.length})</Text>
             </View>
 
             {cheques.map((c, idx) => {
@@ -381,7 +377,57 @@ export default function NovaOperacao() {
                 </View>
               );
             })}
+
+            {/* Botão grande de adicionar cheque */}
+            <TouchableOpacity style={styles.addCardBtn} onPress={addCheque} testID="add-cheque">
+              <Ionicons name="add-circle" size={22} color={colors.primary} />
+              <Text style={styles.addCardBtnText}>Adicionar mais um cheque</Text>
+            </TouchableOpacity>
           </View>
+
+          {/* Resumo Final */}
+          {preview && (
+            <View style={styles.resumeCard}>
+              <Text style={styles.resumeTitle}>RESUMO DA OPERAÇÃO</Text>
+
+              <View style={styles.resumeRow}>
+                <Text style={styles.resumeLabel}>Total dos cheques (sem juros)</Text>
+                <Text style={styles.resumeValue} testID="resumo-sem-juros">
+                  {formatBRL(totalSemJuros)}
+                </Text>
+              </View>
+
+              <View style={styles.resumeRow}>
+                <Text style={styles.resumeLabel}>Juros aplicados</Text>
+                <Text style={[styles.resumeValue, { color: colors.danger }]}>
+                  − {formatBRL(totalJuros)}
+                </Text>
+              </View>
+
+              {despesaNum > 0 && (
+                <View style={styles.resumeRow}>
+                  <Text style={styles.resumeLabel}>Despesa</Text>
+                  <Text style={[styles.resumeValue, { color: colors.warning }]}>
+                    − {formatBRL(despesaNum)}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.resumeDivider} />
+
+              <View style={styles.resumeRow}>
+                <Text style={[styles.resumeLabel, { fontWeight: "700", color: colors.textPrimary }]}>
+                  Valor a pagar ao cliente (com juros descontado)
+                </Text>
+              </View>
+              <Text style={styles.resumeBigValue} testID="resumo-com-juros">
+                {formatBRL(totalLiquido - despesaNum)}
+              </Text>
+              <Text style={styles.resumeMeta}>
+                {preview.cheques.length} cheque(s) · {preview.dias_medio} dias médios
+              </Text>
+            </View>
+          )}
 
           {/* Observações */}
           <View style={styles.card}>
@@ -397,36 +443,18 @@ export default function NovaOperacao() {
             />
           </View>
 
-          {/* spacer for fixed footer */}
-          <View style={{ height: 220 }} />
+          <View style={{ height: 140 }} />
         </ScrollView>
 
-        {/* Footer: totals + save */}
+        {/* Footer save */}
         <View style={styles.footer}>
-          <View style={styles.totals}>
-            <View style={styles.totalCol}>
-              <Text style={styles.totalLabel}>Bruto</Text>
-              <Text style={styles.totalValue} testID="total-bruto">
-                {formatBRL(preview?.total_bruto ?? 0)}
+          <View style={styles.footerStrip}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.footerLabel}>Total a pagar</Text>
+              <Text style={styles.footerValue}>
+                {formatBRL(Math.max(0, totalLiquido - despesaNum))}
               </Text>
             </View>
-            <View style={styles.totalCol}>
-              <Text style={styles.totalLabel}>Juros</Text>
-              <Text style={[styles.totalValue, { color: colors.danger }]} testID="total-juros">
-                {formatBRL(preview?.total_juros ?? 0)}
-              </Text>
-            </View>
-            <View style={styles.totalCol}>
-              <Text style={styles.totalLabel}>Líquido</Text>
-              <Text style={[styles.totalValue, { color: colors.primary }]} testID="total-liquido">
-                {formatBRL(preview?.total_liquido ?? 0)}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.metaRow}>
-            <Text style={styles.metaText}>
-              {preview ? `${preview.cheques.length} cheque(s) · ${preview.dias_medio} dias médios` : "Preencha os campos"}
-            </Text>
             {calculating && <ActivityIndicator size="small" color={colors.primary} />}
           </View>
           <TouchableOpacity
@@ -462,11 +490,7 @@ function Segment({
   testID?: string;
 }) {
   return (
-    <TouchableOpacity
-      style={[styles.segment, active && styles.segmentActive]}
-      onPress={onPress}
-      testID={testID}
-    >
+    <TouchableOpacity style={[styles.segment, active && styles.segmentActive]} onPress={onPress} testID={testID}>
       <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -495,7 +519,7 @@ function Pill({
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: space.lg, paddingBottom: 0 },
-  title: { color: colors.textPrimary, fontSize: 28, fontWeight: "700", letterSpacing: -0.5 },
+  title: { color: colors.textPrimary, fontSize: 26, fontWeight: "700", letterSpacing: -0.5 },
   subtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 4, marginBottom: space.lg },
   card: {
     backgroundColor: colors.surface,
@@ -505,37 +529,10 @@ const styles = StyleSheet.create({
     padding: space.lg,
     marginBottom: space.md,
   },
-  section: {
-    color: colors.textTertiary,
-    fontSize: 11,
-    letterSpacing: 1.5,
-    fontWeight: "700",
-    marginBottom: space.md,
-  },
+  section: { color: colors.textTertiary, fontSize: 11, letterSpacing: 1.5, fontWeight: "700", marginBottom: space.md },
   sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: space.md },
-  addBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: "rgba(16,185,129,0.12)",
-    borderRadius: radius.pill,
-  },
-  addBtnText: { color: colors.primary, fontSize: 12, fontWeight: "700" },
-  fieldLabel: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    marginBottom: 6,
-    fontWeight: "500",
-  },
-  miniLabel: {
-    color: colors.textTertiary,
-    fontSize: 11,
-    marginBottom: 4,
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
-  },
+  fieldLabel: { color: colors.textSecondary, fontSize: 12, marginBottom: 6, fontWeight: "500" },
+  miniLabel: { color: colors.textTertiary, fontSize: 11, marginBottom: 4, letterSpacing: 0.5, textTransform: "uppercase" },
   segmented: {
     flexDirection: "row",
     backgroundColor: colors.inputBg,
@@ -561,21 +558,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "monospace",
   },
-  prefix: {
-    position: "absolute",
-    left: 12,
-    color: colors.textTertiary,
-    fontSize: 14,
-    fontWeight: "600",
-    zIndex: 1,
-  },
-  suffix: {
-    position: "absolute",
-    right: 12,
-    color: colors.textTertiary,
-    fontSize: 14,
-    fontWeight: "600",
-  },
+  prefix: { position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 },
+  suffix: { position: "absolute", right: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600" },
   clientRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -596,12 +580,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxHeight: 220,
   },
-  clientItem: {
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-  },
+  clientItem: { paddingVertical: 12, paddingHorizontal: 14, borderBottomColor: colors.border, borderBottomWidth: 1 },
   clientName: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
   clientCpf: { color: colors.textTertiary, fontSize: 12, fontFamily: "monospace", marginTop: 2 },
   chequeBlock: {
@@ -614,11 +593,7 @@ const styles = StyleSheet.create({
   },
   chequeHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
   chequeNum: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 },
-  chequePreview: {
-    flexDirection: "row",
-    gap: space.sm,
-    marginTop: space.md,
-  },
+  chequePreview: { flexDirection: "row", gap: space.sm, marginTop: space.md },
   pill: {
     flex: 1,
     backgroundColor: colors.surfaceElevated,
@@ -630,6 +605,34 @@ const styles = StyleSheet.create({
   },
   pillLabel: { color: colors.textTertiary, fontSize: 9, letterSpacing: 1, textTransform: "uppercase" },
   pillValue: { fontFamily: "monospace", fontSize: 13, fontWeight: "700", marginTop: 2 },
+  addCardBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    borderColor: "rgba(16,185,129,0.4)",
+    borderWidth: 1,
+    borderStyle: "dashed",
+    backgroundColor: "rgba(16,185,129,0.06)",
+  },
+  addCardBtnText: { color: colors.primary, fontSize: 14, fontWeight: "700" },
+  resumeCard: {
+    backgroundColor: colors.surface,
+    borderColor: "rgba(16,185,129,0.4)",
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: space.lg,
+    marginBottom: space.md,
+  },
+  resumeTitle: { color: colors.primary, fontSize: 11, letterSpacing: 1.5, fontWeight: "700", marginBottom: space.md },
+  resumeRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 6 },
+  resumeLabel: { color: colors.textSecondary, fontSize: 13, flex: 1 },
+  resumeValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
+  resumeDivider: { height: 1, backgroundColor: colors.border, marginVertical: space.sm },
+  resumeBigValue: { color: colors.primary, fontFamily: "monospace", fontSize: 28, fontWeight: "700", marginTop: 4 },
+  resumeMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 6 },
   footer: {
     position: "absolute",
     left: 0,
@@ -641,12 +644,9 @@ const styles = StyleSheet.create({
     padding: space.lg,
     paddingBottom: space.lg + 4,
   },
-  totals: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
-  totalCol: { flex: 1 },
-  totalLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase" },
-  totalValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 15, fontWeight: "700", marginTop: 2 },
-  metaRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.md },
-  metaText: { color: colors.textTertiary, fontSize: 11 },
+  footerStrip: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
+  footerLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase" },
+  footerValue: { color: colors.primary, fontFamily: "monospace", fontSize: 22, fontWeight: "700", marginTop: 2 },
   saveBtn: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,

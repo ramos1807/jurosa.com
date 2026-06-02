@@ -161,8 +161,9 @@ class TestOperations:
         assert r.status_code == 200
         d = r.json()
         assert "_id" not in d
-        assert d["total_operacoes"] >= 1
-        assert d["total_operado"] >= 3000
+        # iteration 2 reshape: cheques_qtd / cheques_operado
+        assert d["cheques_qtd"] >= 1
+        assert d["cheques_operado"] >= 3000
 
     def test_delete_operation(self, s):
         r = s.delete(f"{API}/operations/{TestOperations.op_id}")

@@ -1,0 +1,37 @@
+{
+  "summary": "Iteration 2 — Empréstimos + reworked Dashboard + reworked Nova Operação: ALL PASS. Backend: 27/27 pytest (16 new + 11 regression). New /api/emprestimos/calc verified: 10000 @ 5%/mensal/30d simples → juros 500, total 10500, vencimento +30d; composto 30d == simples (500); composto 60d = 1025 > simples 60d (1000). Full Empréstimo lifecycle works: POST/GET list/GET detail/quitar (status→quitado, data_quitacao set)/reabrir (status→aberto, data_quitacao null)/DELETE→404. Dashboard reshaped fields all present (capital_emprestado, saldo_a_receber, juros_total, juros_a_receber, despesas_total, liquido_empresa, cheques_*, emprestimos_*, mes_*). Dashboard math verified end-to-end after creating 1 op (R$1000 cheque, despesa 25.5) + 1 emp aberto (R$10000/5%/30d, despesa 10): Δcapital_emprestado = 901.67 + 10000; Δjuros_total = 98.33; Δjuros_a_receber = 500; Δdespesas_total = 35.5; liquido_empresa == juros_total - despesas_total; Δsaldo_a_receber = 1000 + 10000 + 500. Quitar moves 500 from juros_a_receber to juros_total. No _id leak anywhere. Operations now accept 'despesa' and surface it in dashboard. Frontend (Expo web, 390x844): 5 tabs render correctly (Painel, Cheques, Empréstimo, Clientes, Histórico). Painel shows hero 'Capital emprestado (líquido)' R$901,67 + 'Saldo a receber' R$1.000,00 + 'RESULTADO LÍQUIDO' R$98,33 with sub-grid Juros recebidos/Juros a receber/Despesas + Troca de Cheques + Empréstimos sections. Nova Operação shows 'Adicionar mais um cheque' button (testID add-cheque) and tapping it adds Cheque 2 card. Empréstimo tab: + opens 'Novo Empréstimo' form; filling cliente TEST_UI Emprestimo + R$10.000,00 + 30d + 5,00% renders SIMULAÇÃO card with Valor sem juros R$10.000,00, Juros R$500,00, Valor a receber R$10.500,00 (Vence 02/07/2026); Salvar returns to list showing card with ABERTO badge; tap card opens detail showing VALOR A RECEBER R$10.500,00, SEM JUROS R$10.000,00, JUROS R$500,00, ABERTO badge + 'Marcar como Quitado' CTA; clicking it flips badge to QUITADO; 'Reabrir' brings it back to ABERTO. Delete UI button 'Excluir empréstimo' is present but uses Alert.alert (in-app modal, not native dialog) so the Playwright dialog handler didn't auto-confirm — the underlying DELETE /api/emprestimos/{id} endpoint is verified working in backend tests. No deprecated Expo packages detected. SafeAreaView from react-native-safe-area-context, correct. Pre-existing pointerEvents warning still appears (RN web internal, non-blocking).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "RN web", "issue": "Pre-existing harmless console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents' (from RN web/react-navigation internals, not app code). Already reported in iteration_1."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_emprestimos_dashboard.py",
+    "/app/backend/tests/test_juros_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional, non-blocking) For E2E coverage of delete-empréstimo via UI, consider replacing Alert.alert confirm with a TouchableOpacity-based custom modal exposing testIDs like 'btn-confirm-delete' / 'btn-cancel-delete' — would also be friendlier on web. Backend DELETE itself is verified."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now ~455 lines, still well under the 700-line split threshold. Models for Emprestimo are clean (status Literal['aberto','quitado'], data_quitacao optional).",
+    "Dashboard math is correct: capital_emprestado = op_total_liquido + emp_principal (líquido pago em troca + principal emprestado); saldo_a_receber = op_total_bruto + emp_aberto_principal + emp_aberto_juros; juros_total = cheques (always realized at desconto) + emp_quitado_juros; juros_a_receber = emp_aberto_juros. Semantics line up with PRD.",
+    "Empréstimo data_vencimento computed via base + timedelta(days=prazo_dias) — straightforward.",
+    "calcular_juros reused for both cheques and empréstimos — DRY ✓. For composto mensal it correctly reduces to simples when prazo == 30d (since (1.05)^1 - 1 = 0.05).",
+    "All MongoDB reads include {'_id': 0} projection — no ObjectId leak.",
+    "Minor: reabrir sets data_quitacao to None even if it was never quitado — harmless idempotent behaviour; 404 path covered."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_emprestimos_dashboard.py (new)",
+    "/app/backend/tests/test_juros_api.py (updated dashboard assertion to new field names: cheques_qtd / cheques_operado)"
+  ],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "90% (9/10 UI checks; delete via in-app Alert modal not auto-confirmable by Playwright dialog handler — API path verified)"},
+  "seed_data_creation": "Backend tests create+delete TEST_ prefixed entities. UI test created 1 emprestimo 'TEST_UI Emprestimo' which remains in DB (delete-confirm modal not dismissed); main agent may delete manually or it stays harmlessly.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend suite at /app/backend/tests/ runs in ~3s. Use EXPO_PUBLIC_BACKEND_URL from frontend/.env (helper at top of test files). Tabs are reachable via page.get_by_role('tab', name=...). Empréstimo form testIDs: btn-novo-emprestimo, emp-cliente, emp-valor, emp-prazo, emp-data, emp-taxa, emp-salvar, emp-cancel. List items use testID emp-{id}. Add-cheque button on Nova: testID add-cheque. Delete-empréstimo on detail uses Alert.alert — if you need UI E2E for delete, ask main agent to switch to a custom modal with testIDs."
+}
