@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 3 — per-cheque 'recebido' status, Cheque 1 redesign, and Saldo de Caixa dashboard card: ALL PASS. Backend 38/38 pytest (11 new + 27 regression). New iteration_3 tests cover: (1) Cheque model defaults recebido=false / data_recebimento=null on create, no _id leak; (2) POST /api/operations/{op_id}/cheques/{idx}/receber → recebido=true and data_recebimento=today; (3) POST /api/operations/{op_id}/cheques/{idx}/devolver → recebido=false and data_recebimento=null; (4) 404 paths verified for invalid op_id and out-of-bounds idx (both receber and devolver); (5) Dashboard exposes all new fields (saldo_caixa, entradas_caixa, saidas_caixa, cheques_recebidos_face/qtd, cheques_aberto_face/qtd); (6) Math verified end-to-end on 1000@5%/30d simples → liquido=950, juros=50 — before receber: Δentradas=0, Δsaidas=950, Δsaldo=-950, Δcheques_aberto_face=1000, Δcheques_aberto_qtd=1, Δsaldo_a_receber=1000 (uses cheques_aberto_face, not total_bruto); after receber: Δentradas=1000, Δsaidas=950, Δsaldo=+50, Δcheques_recebidos_face=1000, Δcheques_aberto_face=0, Δsaldo_a_receber=0; (7) Emprestimo 1000@5%/30d simples (juros=50, valor_total=1050) created aberto → saidas += 1000; quitar → entradas += 1050. Frontend (Expo web @ 390x844): Painel renders SALDO DE CAIXA card (testID dash-saldo-caixa-card) with prominent red value -R$ 20.901,67 (negative styling) + Entradas/Saídas breakdown (R$ 0,00 / R$ 20.901,67) with up/down arrow icons + explanation caption. On Nova Operação the Cheque 1 valor input is full-width (298px in 390 viewport, ~76% width inside its card) using the new large monospace font with R$ bigPrefix; Vencimento sits BELOW the valor input (bbox y_venc=785 > y_valor_bottom=697); Nº and Banco are on a separate row below. No content cut off at 390px. On the Operação detail screen each cheque shows a 'Marcar como recebido' pill (testID toggle-cheque-{i}). Tapping it flips the label to 'Marcar como aberto' AND a RECEBIDO badge appears next to the cheque title (in-place state refresh; no full page reload). Tapping again devolves back to 'Marcar como recebido' and removes the badge. No _id leak in any new endpoint. No deprecated Expo packages detected.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration3_cheques_receber.py",
+    "/app/backend/tests/test_juros_api.py",
+    "/app/backend/tests/test_emprestimos_dashboard.py",
+    "/app/test_reports/pytest/pytest_iter3.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py = 512 lines, still well under 700-line split threshold. Cheque model gained recebido / data_recebimento with sensible defaults (False / None).",
+    "receber_cheque and devolver_cheque both correctly raise 404 for missing op AND out-of-bounds idx (including negative). MongoDB updates use $set on the full cheques array which is safe and atomic.",
+    "Dashboard math is self-consistent: entradas_caixa = cheques_recebidos_face + emp_quitado_total; saidas_caixa = op_total_liquido + emp_principal + despesas_total; saldo_caixa = entradas - saidas. saldo_a_receber correctly now uses cheques_aberto_face instead of op_total_bruto, so receber a cheque properly removes it from the receivable bucket.",
+    "All MongoDB reads still include {'_id': 0} projection — verified no _id leak in receber/devolver/dashboard.",
+    "Frontend: operacao/[id].tsx toggleCheque updates local state from API response — no extra GET round-trip needed; clean in-place refresh.",
+    "Minor non-blocking: Cheque pills (Dias/Juros/Líquido) only render when previewItem is set — at narrow widths this is fine; the layout is now valor on top, pills directly below, then vencimento, then Nº/Banco row, matching the user's spec."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration3_cheques_receber.py (new — 11 tests)"
+  ],
+  "success_rate": {"backend": "100% (38/38)", "frontend": "100% (Painel saldo-caixa card, Cheque 1 redesign layout, toggle-cheque receber/devolver round-trip — all verified)"},
+  "seed_data_creation": "Iteration 3 tests create+clean their own TEST_IT3 op and TEST_IT3_EMP emprestimo. UI test created 1 op (already deleted via API in cleanup, HTTP 200).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Cheque receber/devolver endpoints live at POST /api/operations/{op_id}/cheques/{idx}/{receber|devolver}. They return the full Operacao. Frontend toggle uses testID toggle-cheque-{i}. New dashboard fields: saldo_caixa, entradas_caixa, saidas_caixa, cheques_recebidos_face/qtd, cheques_aberto_face/qtd. Painel testIDs: dash-saldo-caixa-card, dash-saldo-caixa. Note: saldo_caixa naturally starts NEGATIVE because the company deploys capital before recovering it — sign of value is data-dependent, do not assert positive."
+}

@@ -20,6 +20,8 @@ export type Cheque = {
   dias?: number;
   juros?: number;
   liquido?: number;
+  recebido?: boolean;
+  data_recebimento?: string | null;
 };
 
 export type Client = {
@@ -75,10 +77,17 @@ export type DashboardStats = {
   juros_a_receber: number;
   despesas_total: number;
   liquido_empresa: number;
+  saldo_caixa: number;
+  entradas_caixa: number;
+  saidas_caixa: number;
   cheques_operado: number;
   cheques_juros: number;
   cheques_liquido: number;
   cheques_qtd: number;
+  cheques_recebidos_face: number;
+  cheques_recebidos_qtd: number;
+  cheques_aberto_face: number;
+  cheques_aberto_qtd: number;
   emprestimos_principal: number;
   emprestimos_juros: number;
   emprestimos_qtd: number;
@@ -136,6 +145,10 @@ export const api = {
     }).then(handle),
   deleteOperation: (id: string) =>
     fetch(url(`/operations/${id}`), { method: "DELETE" }).then(handle),
+  receberCheque: (opId: string, idx: number): Promise<Operacao> =>
+    fetch(url(`/operations/${opId}/cheques/${idx}/receber`), { method: "POST" }).then(handle),
+  devolverCheque: (opId: string, idx: number): Promise<Operacao> =>
+    fetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
 
   // empréstimos
   calcEmprestimo: (body: {

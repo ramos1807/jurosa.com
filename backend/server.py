@@ -45,6 +45,8 @@ class Cheque(BaseModel):
     dias: int = 0
     juros: float = 0.0
     liquido: float = 0.0
+    recebido: bool = False
+    data_recebimento: Optional[str] = None
 
 
 class OperacaoCreate(BaseModel):
@@ -270,6 +272,36 @@ async def delete_operation(op_id: str):
     return {"ok": True}
 
 
+@api_router.post("/operations/{op_id}/cheques/{idx}/receber", response_model=Operacao)
+async def receber_cheque(op_id: str, idx: int):
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    cheques[idx]["recebido"] = True
+    cheques[idx]["data_recebimento"] = datetime.now(timezone.utc).date().isoformat()
+    await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
+    row["cheques"] = cheques
+    return Operacao(**row)
+
+
+@api_router.post("/operations/{op_id}/cheques/{idx}/devolver", response_model=Operacao)
+async def devolver_cheque(op_id: str, idx: int):
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    cheques[idx]["recebido"] = False
+    cheques[idx]["data_recebimento"] = None
+    await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
+    row["cheques"] = cheques
+    return Operacao(**row)
+
+
 # Empréstimos
 class EmprestimoCalcRequest(BaseModel):
     valor_principal: float
@@ -372,11 +404,25 @@ async def dashboard():
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
     emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
 
-    # Cheques (já entregues como troca = capital saiu hoje no líquido)
+    # Cheques
     op_total_bruto = sum(o.get("total_bruto", 0) for o in ops)
     op_total_juros = sum(o.get("total_juros", 0) for o in ops)
     op_total_liquido = sum(o.get("total_liquido", 0) for o in ops)
     op_despesas = sum(o.get("despesa", 0) for o in ops)
+
+    # Cheques recebidos (entraram no caixa pela face value)
+    cheques_recebidos_face = 0.0
+    cheques_aberto_face = 0.0
+    cheques_recebidos_qtd = 0
+    cheques_aberto_qtd = 0
+    for o in ops:
+        for ch in o.get("cheques", []):
+            if ch.get("recebido"):
+                cheques_recebidos_face += ch.get("valor", 0)
+                cheques_recebidos_qtd += 1
+            else:
+                cheques_aberto_face += ch.get("valor", 0)
+                cheques_aberto_qtd += 1
 
     # Empréstimos
     emp_principal = sum(e.get("valor_principal", 0) for e in emps)
@@ -384,20 +430,23 @@ async def dashboard():
     emp_despesas = sum(e.get("despesa", 0) for e in emps)
     emp_aberto_principal = sum(e.get("valor_principal", 0) for e in emps if e.get("status") == "aberto")
     emp_aberto_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "aberto")
+    emp_quitado_total = sum(e.get("valor_total", 0) for e in emps if e.get("status") == "quitado")
     emp_quitado_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "quitado")
 
-    # Capital emprestado líquido = líquido pago em troca de cheques + principal de empréstimos
     capital_emprestado = round(op_total_liquido + emp_principal, 2)
-
-    # Saldo a receber (face dos cheques + saldo dos empréstimos abertos)
-    saldo_a_receber = round(op_total_bruto + emp_aberto_principal + emp_aberto_juros, 2)
-
-    # Juros: dos cheques (já contabilizados) + dos empréstimos quitados
+    saldo_a_receber = round(cheques_aberto_face + emp_aberto_principal + emp_aberto_juros, 2)
     juros_total = round(op_total_juros + emp_quitado_juros, 2)
     juros_a_receber = round(emp_aberto_juros, 2)
 
     despesas_total = round(op_despesas + emp_despesas, 2)
     liquido_empresa = round(juros_total - despesas_total, 2)
+
+    # SALDO DE CAIXA
+    # Entradas: cheques recebidos (face) + empréstimos quitados (principal+juros)
+    # Saídas: líquido pago em cheques + principal emprestado + todas despesas
+    entradas_caixa = round(cheques_recebidos_face + emp_quitado_total, 2)
+    saidas_caixa = round(op_total_liquido + emp_principal + despesas_total, 2)
+    saldo_caixa = round(entradas_caixa - saidas_caixa, 2)
 
     # Mês corrente
     now = datetime.now(timezone.utc)
@@ -417,11 +466,20 @@ async def dashboard():
         "juros_a_receber": juros_a_receber,
         "despesas_total": despesas_total,
         "liquido_empresa": liquido_empresa,
-        # breakdown
+        # caixa
+        "saldo_caixa": saldo_caixa,
+        "entradas_caixa": entradas_caixa,
+        "saidas_caixa": saidas_caixa,
+        # cheques breakdown
         "cheques_operado": round(op_total_bruto, 2),
         "cheques_juros": round(op_total_juros, 2),
         "cheques_liquido": round(op_total_liquido, 2),
         "cheques_qtd": len(ops),
+        "cheques_recebidos_face": round(cheques_recebidos_face, 2),
+        "cheques_recebidos_qtd": cheques_recebidos_qtd,
+        "cheques_aberto_face": round(cheques_aberto_face, 2),
+        "cheques_aberto_qtd": cheques_aberto_qtd,
+        # empréstimos
         "emprestimos_principal": round(emp_principal, 2),
         "emprestimos_juros": round(emp_juros, 2),
         "emprestimos_qtd": len(emps),
@@ -430,7 +488,6 @@ async def dashboard():
         "mes_volume": round(mes_volume, 2),
         "mes_juros": round(mes_juros, 2),
         "mes_operacoes": len(mes_ops) + len(mes_emps),
-        # extras
         "total_clientes": total_clients,
     }
 

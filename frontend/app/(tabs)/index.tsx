@@ -96,6 +96,54 @@ export default function Dashboard() {
           <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
         ) : (
           <>
+            {/* Saldo de Caixa */}
+            <View
+              style={[
+                styles.cashCard,
+                { borderColor: (stats?.saldo_caixa ?? 0) >= 0 ? "rgba(16,185,129,0.4)" : "rgba(239,68,68,0.4)" },
+              ]}
+              testID="dash-saldo-caixa-card"
+            >
+              <View style={styles.cashHeader}>
+                <Ionicons name="wallet" size={18} color={colors.primary} />
+                <Text style={styles.cashTitle}>SALDO DE CAIXA</Text>
+              </View>
+              <Text
+                style={[
+                  styles.cashValue,
+                  { color: (stats?.saldo_caixa ?? 0) >= 0 ? colors.primary : colors.danger },
+                ]}
+                testID="dash-saldo-caixa"
+              >
+                {formatBRL(stats?.saldo_caixa ?? 0)}
+              </Text>
+              <View style={styles.cashRow}>
+                <View style={styles.cashCol}>
+                  <View style={styles.cashDot}>
+                    <Ionicons name="arrow-down" size={10} color={colors.primary} />
+                  </View>
+                  <View>
+                    <Text style={styles.cashColLabel}>Entradas</Text>
+                    <Text style={styles.cashColValue}>{formatBRL(stats?.entradas_caixa ?? 0)}</Text>
+                  </View>
+                </View>
+                <View style={styles.cashCol}>
+                  <View style={[styles.cashDot, { backgroundColor: "rgba(239,68,68,0.15)" }]}>
+                    <Ionicons name="arrow-up" size={10} color={colors.danger} />
+                  </View>
+                  <View>
+                    <Text style={styles.cashColLabel}>Saídas</Text>
+                    <Text style={[styles.cashColValue, { color: colors.danger }]}>
+                      {formatBRL(stats?.saidas_caixa ?? 0)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              <Text style={styles.cashHint}>
+                Cheques recebidos + Empréstimos quitados − Líquido pago − Principal − Despesas
+              </Text>
+            </View>
+
             {/* Resultado líquido da empresa */}
             <View style={[styles.netCard, { borderColor: liquidoColor + "55" }]}>
               <Text style={styles.netLabel}>RESULTADO LÍQUIDO</Text>
@@ -126,6 +174,15 @@ export default function Dashboard() {
                 <KV label="Operado (face)" value={formatBRL(stats?.cheques_operado ?? 0)} />
                 <KV label="Pago líquido" value={formatBRL(stats?.cheques_liquido ?? 0)} />
                 <KV label="Juros recebidos" value={formatBRL(stats?.cheques_juros ?? 0)} accent />
+                <KV
+                  label="Recebidos (caixa)"
+                  value={`${stats?.cheques_recebidos_qtd ?? 0} · ${formatBRL(stats?.cheques_recebidos_face ?? 0)}`}
+                  accent
+                />
+                <KV
+                  label="Em aberto"
+                  value={`${stats?.cheques_aberto_qtd ?? 0} · ${formatBRL(stats?.cheques_aberto_face ?? 0)}`}
+                />
               </View>
             </View>
 
@@ -289,6 +346,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.xl,
   },
+  cashCard: {
+    marginHorizontal: space.lg,
+    marginBottom: space.md,
+    padding: space.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+  },
+  cashHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  cashTitle: { color: colors.primary, fontSize: 11, letterSpacing: 1.5, fontWeight: "700" },
+  cashValue: { fontFamily: "monospace", fontSize: 30, fontWeight: "700", marginTop: 6 },
+  cashRow: { flexDirection: "row", gap: space.md, marginTop: space.lg },
+  cashCol: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
+  cashDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "rgba(16,185,129,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cashColLabel: { color: colors.textTertiary, fontSize: 9, letterSpacing: 0.8, textTransform: "uppercase" },
+  cashColValue: { color: colors.primary, fontFamily: "monospace", fontSize: 13, fontWeight: "700", marginTop: 2 },
+  cashHint: { color: colors.textTertiary, fontSize: 10, marginTop: space.md, lineHeight: 14 },
   netLabel: { color: colors.textTertiary, fontSize: 11, letterSpacing: 1.5, fontWeight: "700" },
   netValue: { fontFamily: "monospace", fontSize: 34, fontWeight: "700", marginTop: 6 },
   netHint: { color: colors.textTertiary, fontSize: 11, marginTop: 4 },

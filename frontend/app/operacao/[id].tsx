@@ -86,6 +86,18 @@ export default function OperacaoDetalhe() {
     ]);
   };
 
+  const toggleCheque = async (idx: number, recebido?: boolean) => {
+    if (!op) return;
+    try {
+      const next = recebido
+        ? await api.devolverCheque(op.id, idx)
+        : await api.receberCheque(op.id, idx);
+      setOp(next);
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    }
+  };
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -153,22 +165,53 @@ export default function OperacaoDetalhe() {
           <Text style={styles.section}>CHEQUES</Text>
           {op.cheques.map((c, i) => (
             <View key={i} style={styles.chequeRow} testID={`detail-cheque-${i}`}>
-              <View style={styles.chequeIndex}>
-                <Text style={styles.chequeIndexText}>{i + 1}</Text>
+              <View style={[styles.chequeIndex, c.recebido && { backgroundColor: "rgba(16,185,129,0.25)" }]}>
+                {c.recebido ? (
+                  <Ionicons name="checkmark" size={14} color={colors.primary} />
+                ) : (
+                  <Text style={styles.chequeIndexText}>{i + 1}</Text>
+                )}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.chequeTitle}>
-                  {c.numero || "-"}
-                  {c.banco ? ` · ${c.banco}` : ""}
-                </Text>
+                <View style={styles.chequeTitleRow}>
+                  <Text style={styles.chequeTitle}>
+                    {c.numero || "-"}
+                    {c.banco ? ` · ${c.banco}` : ""}
+                  </Text>
+                  {c.recebido && (
+                    <View style={styles.recebidoBadge}>
+                      <Text style={styles.recebidoBadgeText}>RECEBIDO</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.chequeMeta}>
                   Venc {isoToBrDate(c.vencimento)} · {c.dias ?? 0} dias
+                  {c.recebido && c.data_recebimento ? ` · Em ${isoToBrDate(c.data_recebimento)}` : ""}
                 </Text>
                 <View style={styles.chequeValues}>
                   <Text style={styles.chequeValor}>{formatBRL(c.valor)}</Text>
                   <Text style={styles.chequeJuros}>− {formatBRL(c.juros || 0)}</Text>
                   <Text style={styles.chequeLiquido}>= {formatBRL(c.liquido || 0)}</Text>
                 </View>
+                <TouchableOpacity
+                  style={[styles.toggleChequeBtn, c.recebido && styles.toggleChequeBtnActive]}
+                  onPress={() => toggleCheque(i, c.recebido)}
+                  testID={`toggle-cheque-${i}`}
+                >
+                  <Ionicons
+                    name={c.recebido ? "refresh" : "checkmark-circle"}
+                    size={14}
+                    color={c.recebido ? colors.textSecondary : colors.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.toggleChequeText,
+                      c.recebido && { color: colors.textSecondary },
+                    ]}
+                  >
+                    {c.recebido ? "Marcar como aberto" : "Marcar como recebido"}
+                  </Text>
+                </TouchableOpacity>
               </View>
             </View>
           ))}
@@ -277,6 +320,34 @@ const styles = StyleSheet.create({
   rowLabel: { color: colors.textSecondary, fontSize: 13 },
   rowValue: { color: colors.textPrimary, fontSize: 13, fontWeight: "600" },
   chequeRow: { flexDirection: "row", gap: 12, paddingVertical: 10 },
+  chequeTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  recebidoBadge: {
+    backgroundColor: "rgba(16,185,129,0.12)",
+    borderColor: "rgba(16,185,129,0.3)",
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  recebidoBadgeText: { color: colors.primary, fontSize: 9, fontWeight: "700", letterSpacing: 0.5 },
+  toggleChequeBtn: {
+    marginTop: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: "rgba(16,185,129,0.10)",
+    borderColor: "rgba(16,185,129,0.3)",
+    borderWidth: 1,
+    borderRadius: radius.pill,
+  },
+  toggleChequeBtnActive: {
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
+  },
+  toggleChequeText: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   chequeIndex: {
     width: 28,
     height: 28,

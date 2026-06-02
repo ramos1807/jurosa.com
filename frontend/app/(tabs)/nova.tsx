@@ -312,36 +312,45 @@ export default function NovaOperacao() {
                     )}
                   </View>
 
-                  <View style={styles.rowFields}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.miniLabel}>Valor</Text>
-                      <View style={styles.inputWrap}>
-                        <Text style={styles.prefix}>R$</Text>
-                        <TextInput
-                          style={[styles.input, { paddingLeft: 36, fontSize: 18 }]}
-                          value={c.valorText}
-                          onChangeText={(t) => updateCheque(idx, { valorText: formatCurrencyInput(t) })}
-                          keyboardType="numeric"
-                          placeholder="0,00"
-                          placeholderTextColor={colors.textTertiary}
-                          testID={`input-valor-${idx}`}
-                        />
-                      </View>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.miniLabel}>Vencimento</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={c.vencimentoText}
-                        onChangeText={(t) => updateCheque(idx, { vencimentoText: formatDateInput(t) })}
-                        keyboardType="numeric"
-                        placeholder="DD/MM/AAAA"
-                        placeholderTextColor={colors.textTertiary}
-                        testID={`input-venc-${idx}`}
-                      />
-                    </View>
+                  {/* Valor em destaque (linha cheia) */}
+                  <Text style={styles.miniLabel}>Valor do cheque</Text>
+                  <View style={styles.inputWrap}>
+                    <Text style={styles.bigPrefix}>R$</Text>
+                    <TextInput
+                      style={styles.bigValorInput}
+                      value={c.valorText}
+                      onChangeText={(t) => updateCheque(idx, { valorText: formatCurrencyInput(t) })}
+                      keyboardType="numeric"
+                      placeholder="0,00"
+                      placeholderTextColor={colors.textTertiary}
+                      testID={`input-valor-${idx}`}
+                    />
                   </View>
 
+                  {/* Preview logo abaixo do valor */}
+                  {previewItem && (
+                    <View style={styles.chequePreview}>
+                      <Pill label="Dias" value={String(previewItem.dias ?? 0)} />
+                      <Pill label="Juros" value={formatBRL(previewItem.juros ?? 0)} danger />
+                      <Pill label="Líquido" value={formatBRL(previewItem.liquido ?? 0)} accent />
+                    </View>
+                  )}
+
+                  {/* Vencimento */}
+                  <View style={{ marginTop: space.md }}>
+                    <Text style={styles.miniLabel}>Vencimento</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={c.vencimentoText}
+                      onChangeText={(t) => updateCheque(idx, { vencimentoText: formatDateInput(t) })}
+                      keyboardType="numeric"
+                      placeholder="DD/MM/AAAA"
+                      placeholderTextColor={colors.textTertiary}
+                      testID={`input-venc-${idx}`}
+                    />
+                  </View>
+
+                  {/* Nº e Banco */}
                   <View style={styles.rowFields}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.miniLabel}>Nº (opcional)</Text>
@@ -366,14 +375,6 @@ export default function NovaOperacao() {
                       />
                     </View>
                   </View>
-
-                  {previewItem && (
-                    <View style={styles.chequePreview}>
-                      <Pill label="Dias" value={String(previewItem.dias ?? 0)} />
-                      <Pill label="Juros" value={formatBRL(previewItem.juros ?? 0)} danger />
-                      <Pill label="Líquido" value={formatBRL(previewItem.liquido ?? 0)} accent />
-                    </View>
-                  )}
                 </View>
               );
             })}
@@ -559,6 +560,21 @@ const styles = StyleSheet.create({
     fontFamily: "monospace",
   },
   prefix: { position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 },
+  bigPrefix: { position: "absolute", left: 14, color: colors.textTertiary, fontSize: 18, fontWeight: "600", zIndex: 1 },
+  bigValorInput: {
+    backgroundColor: colors.bg,
+    borderColor: "rgba(16,185,129,0.35)",
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingLeft: 46,
+    paddingRight: 16,
+    paddingVertical: 16,
+    color: colors.textPrimary,
+    fontSize: 26,
+    fontFamily: "monospace",
+    fontWeight: "700",
+    width: "100%",
+  },
   suffix: { position: "absolute", right: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600" },
   clientRow: {
     flexDirection: "row",
