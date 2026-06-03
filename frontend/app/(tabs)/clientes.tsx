@@ -97,9 +97,12 @@ export default function Clientes() {
       }
       const picked = await Contacts.presentContactPickerAsync();
       if (!picked) return;
+      const fullName =
+        picked.name ||
+        [picked.firstName, picked.middleName, picked.lastName].filter(Boolean).join(" ").trim();
       const phone = picked.phoneNumbers?.[0]?.number ?? "";
-      setNome(picked.name ?? "");
-      setTelefone(formatPhone(phone));
+      setNome(fullName || "");
+      setTelefone(phone);
       setCpf("");
     } catch (e: any) {
       Alert.alert("Erro", e?.message ?? "Não foi possível abrir a agenda.");
