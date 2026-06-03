@@ -151,6 +151,24 @@ export default function Dashboard() {
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
 
+          {/* Dívidas Pagas */}
+          <TouchableOpacity
+            style={[s.devCard, { borderColor: "rgba(16,185,129,0.3)" }]}
+            onPress={() => router.push("/dividas-pagas")}
+            testID="dash-pagas-card"
+            activeOpacity={0.8}
+          >
+            <View style={[s.devIcon, { backgroundColor: "rgba(16,185,129,0.12)" }]}>
+              <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.eyebrowSmall}>DÍVIDAS PAGAS</Text>
+              <Text style={[s.devValue, { color: colors.primary }]}>Ver histórico</Text>
+              <Text style={s.hint}>Cheques recebidos + empréstimos quitados</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          </TouchableOpacity>
+
           {/* Movimentações resumo */}
           <View style={s.card}>
             <Text style={s.eyebrowSmall}>MOVIMENTAÇÕES</Text>

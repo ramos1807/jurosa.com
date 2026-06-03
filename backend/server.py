@@ -122,6 +122,7 @@ class Emprestimo(BaseModel):
     status: Literal["aberto", "quitado"] = "aberto"
     data_quitacao: Optional[str] = None
     juros_pago: float = 0.0
+    juros_pagamentos: List[dict] = Field(default_factory=list)
     data_juros_recebido: Optional[str] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -453,6 +454,9 @@ async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = N
     )
     updates = {
         "juros_pago": round(float(row.get("juros_pago", 0)) + juros_devido, 2),
+        "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
+            {"valor": round(juros_devido, 2), "data": today.isoformat()}
+        ],
         "data_juros_recebido": today.isoformat(),
         "data_emprestimo": today.isoformat(),
         "prazo_dias": novo_prazo,
@@ -501,6 +505,64 @@ async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
     await db.emprestimos.update_one({"id": eid}, {"$set": body})
     row.update(body)
     return Emprestimo(**row)
+
+
+@api_router.delete("/emprestimos/{eid}/pagamentos/{idx}", response_model=Emprestimo)
+async def del_pagamento_emprestimo(eid: str, idx: int):
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    pgs = row.get("juros_pagamentos") or []
+    if idx < 0 or idx >= len(pgs):
+        raise HTTPException(404, "Pagamento inexistente")
+    valor_removido = float(pgs[idx].get("valor", 0))
+    pgs.pop(idx)
+    novo_total = max(0.0, round(float(row.get("juros_pago", 0)) - valor_removido, 2))
+    last_data = pgs[-1]["data"] if pgs else None
+    await db.emprestimos.update_one(
+        {"id": eid},
+        {"$set": {"juros_pagamentos": pgs, "juros_pago": novo_total, "data_juros_recebido": last_data}},
+    )
+    row["juros_pagamentos"] = pgs
+    row["juros_pago"] = novo_total
+    row["data_juros_recebido"] = last_data
+    return Emprestimo(**row)
+
+
+@api_router.get("/dividas-pagas")
+async def dividas_pagas():
+    """Lista cheques recebidos + empréstimos quitados, ordenados por data desc."""
+    ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
+    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+    items = []
+    for o in ops:
+        for idx, ch in enumerate(o.get("cheques", [])):
+            if not ch.get("recebido"):
+                continue
+            items.append({
+                "type": "cheque",
+                "id": f"{o.get('id')}-{idx}",
+                "client_name": o.get("client_name") or "Sem cliente",
+                "valor": ch.get("valor", 0),
+                "juros": ch.get("juros", 0),
+                "data": ch.get("data_recebimento") or o.get("data_operacao"),
+                "label": f"Cheque {ch.get('numero') or ''}".strip(),
+            })
+    for e in emps:
+        if e.get("status") != "quitado":
+            continue
+        items.append({
+            "type": "emprestimo",
+            "id": e.get("id"),
+            "client_name": e.get("client_name") or "Sem cliente",
+            "valor": e.get("valor_total", 0),
+            "juros": e.get("juros_total", 0),
+            "data": e.get("data_quitacao") or e.get("data_vencimento"),
+            "label": f"Empréstimo · {e.get('prazo_dias')}d",
+        })
+    items.sort(key=lambda x: x["data"] or "", reverse=True)
+    total = round(sum(i["valor"] for i in items), 2)
+    return {"total": total, "qtd": len(items), "items": items}
 
 
 @api_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)

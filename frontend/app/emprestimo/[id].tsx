@@ -200,6 +200,40 @@ export default function EmprestimoDetalhe() {
           {emp.data_quitacao && <Row label="Quitado em" value={isoToBrDate(emp.data_quitacao)} mono />}
         </View>
 
+        {Array.isArray((emp as any).juros_pagamentos) && (emp as any).juros_pagamentos.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.section}>HISTÓRICO DE JUROS RECEBIDOS</Text>
+            {(emp as any).juros_pagamentos.map((pg: any, i: number) => (
+              <View key={i} style={styles.pgRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pgValor}>{formatBRL(pg.valor)}</Text>
+                  <Text style={styles.pgData}>Recebido em {isoToBrDate(pg.data)}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    Alert.alert("Apagar este recebimento?", "Vai estornar este pagamento e diminuir o juros recebido.", [
+                      { text: "Cancelar", style: "cancel" },
+                      {
+                        text: "Apagar",
+                        style: "destructive",
+                        onPress: async () => {
+                          try {
+                            const r = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL}/api/emprestimos/${emp.id}/pagamentos/${i}`, { method: "DELETE" });
+                            if (r.ok) setEmp(await r.json());
+                          } catch (e: any) { Alert.alert("Erro", e?.message ?? "Falha"); }
+                        },
+                      },
+                    ]);
+                  }}
+                  testID={`del-pg-${i}`}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+
         {!!emp.observacoes && (
           <View style={styles.card}>
             <Text style={styles.section}>OBSERVAÇÕES</Text>
@@ -325,6 +359,9 @@ const styles = StyleSheet.create({
     marginTop: space.md,
   },
   deleteText: { color: colors.danger, fontSize: 13, fontWeight: "600" },
+  pgRow: { flexDirection: "row", alignItems: "center", paddingVertical: 8, borderBottomColor: colors.border, borderBottomWidth: 1, gap: 12 },
+  pgValor: { color: colors.primary, fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
+  pgData: { color: colors.textTertiary, fontSize: 11, fontFamily: "monospace", marginTop: 2 },
   footer: {
     position: "absolute",
     left: 0,
