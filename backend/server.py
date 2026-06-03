@@ -399,6 +399,79 @@ async def delete_emprestimo(eid: str):
 
 
 # Dashboard
+@api_router.get("/devedores")
+async def devedores():
+    """Aggregate per-client open debt across cheques + emprestimos."""
+    ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
+    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+    clients = await db.clients.find({}, {"_id": 0}).to_list(2000)
+    by_id_name = {c["id"]: c["nome"] for c in clients}
+
+    agg: dict[str, dict] = {}
+
+    def key_for(cid, cname):
+        # Usa client_id quando existir, senão o nome
+        return cid if cid else f"name:{cname or 'Sem cliente'}"
+
+    for o in ops:
+        cid = o.get("client_id")
+        cname = o.get("client_name") or (by_id_name.get(cid) if cid else "") or "Sem cliente"
+        for ch in o.get("cheques", []):
+            if ch.get("recebido"):
+                continue
+            k = key_for(cid, cname)
+            cur = agg.setdefault(k, {
+                "client_id": cid,
+                "client_name": cname,
+                "cheques_qtd": 0,
+                "cheques_valor": 0.0,
+                "emp_qtd": 0,
+                "emp_valor": 0.0,
+            })
+            cur["cheques_qtd"] += 1
+            cur["cheques_valor"] += ch.get("valor", 0)
+
+    for e in emps:
+        if e.get("status") != "aberto":
+            continue
+        cid = e.get("client_id")
+        cname = e.get("client_name") or (by_id_name.get(cid) if cid else "") or "Sem cliente"
+        k = key_for(cid, cname)
+        cur = agg.setdefault(k, {
+            "client_id": cid,
+            "client_name": cname,
+            "cheques_qtd": 0,
+            "cheques_valor": 0.0,
+            "emp_qtd": 0,
+            "emp_valor": 0.0,
+        })
+        cur["emp_qtd"] += 1
+        cur["emp_valor"] += e.get("valor_principal", 0) + e.get("juros_total", 0)
+
+    items = []
+    for v in agg.values():
+        total = round(v["cheques_valor"] + v["emp_valor"], 2)
+        if total <= 0:
+            continue
+        items.append({
+            "client_id": v["client_id"],
+            "client_name": v["client_name"],
+            "cheques_qtd": v["cheques_qtd"],
+            "cheques_valor": round(v["cheques_valor"], 2),
+            "emp_qtd": v["emp_qtd"],
+            "emp_valor": round(v["emp_valor"], 2),
+            "total": total,
+        })
+
+    items.sort(key=lambda x: x["total"], reverse=True)
+    total_devedores = round(sum(i["total"] for i in items), 2)
+    return {
+        "total_devedores": total_devedores,
+        "qtd_clientes": len(items),
+        "items": items,
+    }
+
+
 @api_router.get("/dashboard")
 async def dashboard():
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)

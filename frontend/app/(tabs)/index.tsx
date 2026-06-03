@@ -7,9 +7,10 @@ import {
   RefreshControl,
   ActivityIndicator,
   ImageBackground,
+  TouchableOpacity,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { api, DashboardStats } from "@/src/lib/api";
@@ -17,14 +18,17 @@ import { formatBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
 export default function Dashboard() {
+  const router = useRouter();
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [devedores, setDevedores] = useState<{ total_devedores: number; qtd_clientes: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const s = await api.dashboard();
+      const [s, d] = await Promise.all([api.dashboard(), api.devedores()]);
       setStats(s);
+      setDevedores({ total_devedores: d.total_devedores, qtd_clientes: d.qtd_clientes });
     } catch (e) {
       console.warn("dashboard load", e);
     } finally {
@@ -96,6 +100,28 @@ export default function Dashboard() {
           <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
         ) : (
           <>
+            {/* DEVEDORES - acesso à página */}
+            <TouchableOpacity
+              style={styles.devedoresCard}
+              onPress={() => router.push("/devedores")}
+              testID="dash-devedores-card"
+              activeOpacity={0.8}
+            >
+              <View style={styles.devedoresIcon}>
+                <Ionicons name="alert-circle" size={20} color={colors.warning} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.devedoresLabel}>TOTAL DE DEVEDORES</Text>
+                <Text style={styles.devedoresValue} testID="dash-devedores-total">
+                  {formatBRL(devedores?.total_devedores ?? 0)}
+                </Text>
+                <Text style={styles.devedoresHint}>
+                  {devedores?.qtd_clientes ?? 0} cliente(s) · cheques + empréstimos em aberto
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+            </TouchableOpacity>
+
             {/* Saldo de Caixa */}
             <View
               style={[
@@ -354,6 +380,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.xl,
   },
+  devedoresCard: {
+    marginHorizontal: space.lg,
+    marginBottom: space.md,
+    paddingVertical: space.lg,
+    paddingHorizontal: space.lg,
+    backgroundColor: colors.surface,
+    borderColor: "rgba(245,158,11,0.3)",
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  devedoresIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(245,158,11,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  devedoresLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1.2, fontWeight: "700" },
+  devedoresValue: { color: colors.warning, fontFamily: "monospace", fontSize: 18, fontWeight: "700", marginTop: 2 },
+  devedoresHint: { color: colors.textTertiary, fontSize: 10, marginTop: 2 },
   cashHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
   cashTitle: { color: colors.primary, fontSize: 11, letterSpacing: 1.5, fontWeight: "700" },
   cashValue: { fontFamily: "monospace", fontSize: 22, fontWeight: "700", marginTop: 6 },

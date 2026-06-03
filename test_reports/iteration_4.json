@@ -1,0 +1,27 @@
+{
+  "summary": "Iteration 4 regression: All backend (10/10) and frontend tests passed. /api/devedores aggregation works correctly including the 10000 cheque + 10000 emprestimo (juros 500, total 10500) scenario → items[0].total=20500. After receber+quitar, the client is excluded. No _id leak. Painel shows 'TOTAL DE DEVEDORES' clickable card above SALDO DE CAIXA (y=252 vs y=348). Navigation to /devedores and back works. /devedores screen renders summary + client cards with cheques/empréstimo breakdown. Nova Cheques: 'R$ 1.250.000,00' typed into Cheque 1 valor input shows fully (scrollWidth=clientWidth=296, fontSize 17px, no clipping) and Dias/Juros/Líquido pills (DIAS 211, JUROS R$ 439.583,33, LÍQUIDO R$ 810.416,67) are visible in one row at 390px viewport without truncation. No React Native deprecated package issues found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4_devedores.py",
+    "/app/test_reports/pytest/pytest_iter4.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' shows up in browser console — likely originating from a third-party RN component; non-blocking."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4_devedores.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created and cleaned up TEST_DEVEDOR_IT4 client + 1 operation + 1 emprestimo during pytest run (test_08_cleanup deletes them).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use EXPO_PUBLIC_BACKEND_URL fallback in tests (env var EXPO_BACKEND_URL is not in this container). Mobile viewport 390x844 for Nova Cheques font sizing checks. The masked valor input requires press_sequentially (not fill) to type properly.",
+  "rca_of_issue": "N/A — all features behave as specified."
+}

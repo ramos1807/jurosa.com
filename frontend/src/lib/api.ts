@@ -198,4 +198,18 @@ export const api = {
     fetch(url(`/emprestimos/${id}`), { method: "DELETE" }).then(handle),
 
   dashboard: (): Promise<DashboardStats> => fetch(url("/dashboard")).then(handle),
+
+  devedores: (): Promise<{
+    total_devedores: number;
+    qtd_clientes: number;
+    items: Array<{
+      client_id: string | null;
+      client_name: string;
+      cheques_qtd: number;
+      cheques_valor: number;
+      emp_qtd: number;
+      emp_valor: number;
+      total: number;
+    }>;
+  }> => fetch(url("/devedores")).then(handle),
 };
