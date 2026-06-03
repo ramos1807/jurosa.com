@@ -142,9 +142,14 @@ export default function EmprestimoDetalhe() {
           <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Empréstimo</Text>
-        <TouchableOpacity onPress={onShare} style={styles.iconBtn} testID="btn-share-emp">
-          <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row" }}>
+          <TouchableOpacity onPress={() => Alert.alert("Editar empréstimo", "Em breve! Por enquanto use 'Receber só os juros' para rolar, ou exclua e crie outro.")} style={styles.iconBtn} testID="btn-edit-emp">
+            <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={onShare} style={styles.iconBtn} testID="btn-share-emp">
+            <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 140 }}>
@@ -189,6 +194,9 @@ export default function EmprestimoDetalhe() {
           <Row label="Tipo de juros" value={emp.tipo_juros === "simples" ? "Simples" : "Composto"} />
           <Row label="Taxa" value={`${emp.taxa.toFixed(2).replace(".", ",")}% ${emp.periodo_taxa === "mensal" ? "a.m." : "a.d."}`} mono />
           {!!emp.despesa && <Row label="Despesa" value={formatBRL(emp.despesa)} mono />}
+          {!!emp.juros_pago && (
+            <Row label="Juros já recebidos" value={`${formatBRL(emp.juros_pago)}${emp.data_juros_recebido ? ` em ${isoToBrDate(emp.data_juros_recebido)}` : ""}`} />
+          )}
           {emp.data_quitacao && <Row label="Quitado em" value={isoToBrDate(emp.data_quitacao)} mono />}
         </View>
 

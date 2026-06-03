@@ -151,6 +151,8 @@ export const api = {
     fetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
   receberJurosCheque: (opId: string, idx: number): Promise<Operacao> =>
     fetch(url(`/operations/${opId}/cheques/${idx}/receber-juros`), { method: "POST" }).then(handle),
+  editEmprestimo: (id: string, body: Partial<{ valor_principal: number; taxa: number; prazo_dias: number; periodo_taxa: "mensal"|"diaria"; tipo_juros: "simples"|"composto"; despesa: number; observacoes: string; }>): Promise<Emprestimo> =>
+    fetch(url(`/emprestimos/${id}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(handle),
   receberJurosEmprestimo: (id: string, prazoExtra?: number): Promise<Emprestimo> =>
     fetch(url(`/emprestimos/${id}/receber-juros${prazoExtra ? `?prazo_dias_extra=${prazoExtra}` : ""}`), {
       method: "POST",

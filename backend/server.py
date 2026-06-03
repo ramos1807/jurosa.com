@@ -122,6 +122,7 @@ class Emprestimo(BaseModel):
     status: Literal["aberto", "quitado"] = "aberto"
     data_quitacao: Optional[str] = None
     juros_pago: float = 0.0
+    data_juros_recebido: Optional[str] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -452,6 +453,7 @@ async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = N
     )
     updates = {
         "juros_pago": round(float(row.get("juros_pago", 0)) + juros_devido, 2),
+        "data_juros_recebido": today.isoformat(),
         "data_emprestimo": today.isoformat(),
         "prazo_dias": novo_prazo,
         "data_vencimento": novo_venc.isoformat(),
@@ -460,6 +462,44 @@ async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = N
     }
     await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     row.update(updates)
+    return Emprestimo(**row)
+
+
+class EmprestimoEdit(BaseModel):
+    valor_principal: Optional[float] = None
+    taxa: Optional[float] = None
+    prazo_dias: Optional[int] = None
+    periodo_taxa: Optional[Literal["mensal", "diaria"]] = None
+    tipo_juros: Optional[Literal["simples", "composto"]] = None
+    despesa: Optional[float] = None
+    observacoes: Optional[str] = None
+
+
+@api_router.patch("/emprestimos/{eid}", response_model=Emprestimo)
+async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    body = payload.dict(exclude_unset=True)
+    principal = body.get("valor_principal", row["valor_principal"])
+    taxa = body.get("taxa", row["taxa"])
+    prazo = body.get("prazo_dias", row["prazo_dias"])
+    periodo = body.get("periodo_taxa", row["periodo_taxa"])
+    tipo = body.get("tipo_juros", row["tipo_juros"])
+    juros = calcular_juros(principal, prazo, taxa, tipo, periodo)
+    base = _parse_date(row["data_emprestimo"])
+    body["valor_principal"] = round(principal, 2)
+    body["taxa"] = taxa
+    body["prazo_dias"] = prazo
+    body["periodo_taxa"] = periodo
+    body["tipo_juros"] = tipo
+    body["juros_total"] = juros
+    body["valor_total"] = round(principal + juros, 2)
+    body["data_vencimento"] = (base + timedelta(days=prazo)).isoformat()
+    if "despesa" in body and body["despesa"] is not None:
+        body["despesa"] = round(body["despesa"], 2)
+    await db.emprestimos.update_one({"id": eid}, {"$set": body})
+    row.update(body)
     return Emprestimo(**row)
 
 
@@ -551,6 +591,50 @@ async def dividas():
     }
 
 
+# ---------- Movimentos (retirada, despesa, aporte) ----------
+class Movimento(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    tipo: Literal["retirada", "despesa", "aporte"]
+    valor: float
+    descricao: Optional[str] = ""
+    data: str = Field(default_factory=lambda: datetime.now(timezone.utc).date().isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class MovimentoCreate(BaseModel):
+    tipo: Literal["retirada", "despesa", "aporte"]
+    valor: float
+    descricao: Optional[str] = ""
+    data: Optional[str] = None
+
+
+@api_router.post("/movimentos", response_model=Movimento)
+async def create_movimento(payload: MovimentoCreate):
+    m = Movimento(
+        tipo=payload.tipo,
+        valor=round(payload.valor, 2),
+        descricao=payload.descricao or "",
+        data=payload.data or datetime.now(timezone.utc).date().isoformat(),
+    )
+    await db.movimentos.insert_one(m.dict())
+    return m
+
+
+@api_router.get("/movimentos", response_model=List[Movimento])
+async def list_movimentos():
+    rows = await db.movimentos.find({}, {"_id": 0}).sort("data", -1).to_list(1000)
+    return [Movimento(**r) for r in rows]
+
+
+@api_router.delete("/movimentos/{mid}")
+async def delete_movimento(mid: str):
+    res = await db.movimentos.delete_one({"id": mid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Movimento não encontrado")
+    return {"ok": True}
+
+
+# Dashboard
 @api_router.get("/devedores")
 async def devedores():
     """Aggregate per-client open debt across cheques + emprestimos."""
@@ -684,6 +768,16 @@ async def dashboard():
     saidas_caixa = round(op_total_liquido + emp_principal + despesas_total, 2)
     saldo_caixa = round(entradas_caixa - saidas_caixa, 2)
 
+    # Movimentos (retirada / despesa / aporte)
+    movs = await db.movimentos.find({}, {"_id": 0}).to_list(5000)
+    mov_aporte = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "aporte")
+    mov_retirada = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "retirada")
+    mov_despesa = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa")
+
+    # Valor emprestado bruto = face dos cheques abertos + principal dos empréstimos abertos
+    valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
+    saldo_disponivel = round(saldo_caixa + mov_aporte - mov_retirada - mov_despesa, 2)
+
     # Mês corrente
     now = datetime.now(timezone.utc)
     prefix = f"{now.year:04d}-{now.month:02d}"
@@ -706,6 +800,12 @@ async def dashboard():
         "saldo_caixa": saldo_caixa,
         "entradas_caixa": entradas_caixa,
         "saidas_caixa": saidas_caixa,
+        # novas métricas focadas no usuário
+        "valor_emprestado_bruto": valor_emprestado_bruto,
+        "saldo_disponivel": saldo_disponivel,
+        "mov_aporte": round(mov_aporte, 2),
+        "mov_retirada": round(mov_retirada, 2),
+        "mov_despesa": round(mov_despesa, 2),
         # cheques breakdown
         "cheques_operado": round(op_total_bruto, 2),
         "cheques_juros": round(op_total_juros, 2),
