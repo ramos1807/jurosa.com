@@ -4,6 +4,7 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
+import httpx
 from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
@@ -17,6 +18,14 @@ load_dotenv(ROOT_DIR / '.env')
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
+
+PUSH_BASE_URL = "https://integrations.emergentagent.com"
+PUSH_KEY = os.environ.get("EMERGENT_PUSH_KEY", "placeholder")
+_push_client = httpx.AsyncClient(
+    base_url=PUSH_BASE_URL,
+    headers={"X-Push-Key": PUSH_KEY},
+    timeout=10.0,
+)
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
@@ -40,6 +49,7 @@ class ClientCreate(BaseModel):
 class Cheque(BaseModel):
     numero: Optional[str] = ""
     banco: Optional[str] = ""
+    observacao: Optional[str] = ""
     valor: float
     vencimento: str  # ISO YYYY-MM-DD
     dias: int = 0
@@ -47,6 +57,8 @@ class Cheque(BaseModel):
     liquido: float = 0.0
     recebido: bool = False
     data_recebimento: Optional[str] = None
+    juros_pago: float = 0.0
+    data_juros_inicio: Optional[str] = None
 
 
 class OperacaoCreate(BaseModel):
@@ -104,11 +116,12 @@ class Emprestimo(BaseModel):
     prazo_dias: int
     data_vencimento: str
     juros_total: float
-    valor_total: float       # principal + juros (cliente devolve no vencimento)
+    valor_total: float
     despesa: float = 0.0
     observacoes: Optional[str] = ""
     status: Literal["aberto", "quitado"] = "aberto"
     data_quitacao: Optional[str] = None
+    juros_pago: float = 0.0
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -305,6 +318,41 @@ async def devolver_cheque(op_id: str, idx: int):
     return Operacao(**row)
 
 
+@api_router.post("/operations/{op_id}/cheques/{idx}/receber-juros", response_model=Operacao)
+async def receber_juros_cheque(op_id: str, idx: int):
+    """Recebe apenas os juros vencidos do cheque, mantém cheque em aberto, reinicia contagem de juros."""
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    ch = cheques[idx]
+    if ch.get("recebido"):
+        raise HTTPException(400, "Cheque já recebido por completo")
+    today = datetime.now(timezone.utc).date()
+    start_iso = ch.get("data_juros_inicio") or row.get("data_operacao")
+    start = _parse_date(start_iso)
+    elapsed = max(0, (today - start).days)
+    juros_devido = calcular_juros(
+        ch.get("valor", 0), elapsed, row.get("taxa", 0), row.get("tipo_juros", "simples"), row.get("periodo_taxa", "mensal")
+    )
+    ch["juros_pago"] = round(ch.get("juros_pago", 0) + juros_devido, 2)
+    ch["data_juros_inicio"] = today.isoformat()
+    # Recalcula juros a vencer (do hoje até o vencimento original)
+    venc = _parse_date(ch.get("vencimento"))
+    remaining = max(0, (venc - today).days)
+    ch["dias"] = remaining
+    ch["juros"] = calcular_juros(
+        ch.get("valor", 0), remaining, row.get("taxa", 0), row.get("tipo_juros", "simples"), row.get("periodo_taxa", "mensal")
+    )
+    ch["liquido"] = round(ch.get("valor", 0) - ch["juros"], 2)
+    cheques[idx] = ch
+    await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
+    row["cheques"] = cheques
+    return Operacao(**row)
+
+
 # Empréstimos
 class EmprestimoCalcRequest(BaseModel):
     valor_principal: float
@@ -381,6 +429,40 @@ async def quitar_emprestimo(eid: str):
     return Emprestimo(**row)
 
 
+@api_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)
+async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = None):
+    """Recolhe os juros atuais como pagos e rola o empréstimo para um novo período."""
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    if row.get("status") == "quitado":
+        raise HTTPException(400, "Empréstimo já quitado")
+    juros_devido = float(row.get("juros_total", 0) or 0)
+    novo_prazo = int(prazo_dias_extra or row.get("prazo_dias", 30))
+    if novo_prazo < 1:
+        novo_prazo = int(row.get("prazo_dias", 30))
+    today = datetime.now(timezone.utc).date()
+    novo_venc = today + timedelta(days=novo_prazo)
+    novo_juros = calcular_juros(
+        row.get("valor_principal", 0),
+        novo_prazo,
+        row.get("taxa", 0),
+        row.get("tipo_juros", "simples"),
+        row.get("periodo_taxa", "mensal"),
+    )
+    updates = {
+        "juros_pago": round(float(row.get("juros_pago", 0)) + juros_devido, 2),
+        "data_emprestimo": today.isoformat(),
+        "prazo_dias": novo_prazo,
+        "data_vencimento": novo_venc.isoformat(),
+        "juros_total": novo_juros,
+        "valor_total": round(row.get("valor_principal", 0) + novo_juros, 2),
+    }
+    await db.emprestimos.update_one({"id": eid}, {"$set": updates})
+    row.update(updates)
+    return Emprestimo(**row)
+
+
 @api_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
 async def reabrir_emprestimo(eid: str):
     res = await db.emprestimos.update_one(
@@ -402,6 +484,73 @@ async def delete_emprestimo(eid: str):
 
 
 # Dashboard
+@api_router.get("/dividas")
+async def dividas():
+    """Lista unificada de cheques abertos + empréstimos abertos ordenada por vencimento."""
+    ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
+    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+    clients = await db.clients.find({}, {"_id": 0}).to_list(2000)
+    tel_by_id = {c["id"]: c.get("telefone", "") for c in clients}
+
+    today = datetime.now(timezone.utc).date()
+    items = []
+    for o in ops:
+        for idx, ch in enumerate(o.get("cheques", [])):
+            if ch.get("recebido"):
+                continue
+            venc = _parse_date(ch.get("vencimento"))
+            dias_para_vencer = (venc - today).days
+            items.append({
+                "type": "cheque",
+                "op_id": o.get("id"),
+                "idx": idx,
+                "id": f"{o.get('id')}-{idx}",
+                "client_id": o.get("client_id"),
+                "client_name": o.get("client_name") or "Sem cliente",
+                "telefone": tel_by_id.get(o.get("client_id"), ""),
+                "valor": ch.get("valor", 0),
+                "juros": ch.get("juros", 0),
+                "juros_pago": ch.get("juros_pago", 0),
+                "vencimento": ch.get("vencimento"),
+                "dias_para_vencer": dias_para_vencer,
+                "vencido": dias_para_vencer < 0,
+                "label": f"Cheque {ch.get('numero') or ''}".strip(),
+                "observacao": ch.get("observacao", ""),
+            })
+
+    for e in emps:
+        if e.get("status") != "aberto":
+            continue
+        venc = _parse_date(e.get("data_vencimento"))
+        dias_para_vencer = (venc - today).days
+        items.append({
+            "type": "emprestimo",
+            "id": e.get("id"),
+            "client_id": e.get("client_id"),
+            "client_name": e.get("client_name") or "Sem cliente",
+            "telefone": tel_by_id.get(e.get("client_id"), ""),
+            "valor": e.get("valor_total", 0),
+            "principal": e.get("valor_principal", 0),
+            "juros": e.get("juros_total", 0),
+            "juros_pago": e.get("juros_pago", 0),
+            "vencimento": e.get("data_vencimento"),
+            "dias_para_vencer": dias_para_vencer,
+            "vencido": dias_para_vencer < 0,
+            "label": f"Empréstimo · {e.get('prazo_dias')}d",
+            "observacao": e.get("observacoes", ""),
+        })
+
+    items.sort(key=lambda x: (x["vencimento"], x["client_name"]))
+    total_aberto = round(sum(i["valor"] for i in items), 2)
+    total_vencido = round(sum(i["valor"] for i in items if i["vencido"]), 2)
+    return {
+        "total_aberto": total_aberto,
+        "total_vencido": total_vencido,
+        "qtd": len(items),
+        "items": items,
+    }
+
+
 @api_router.get("/devedores")
 async def devedores():
     """Aggregate per-client open debt across cheques + emprestimos."""
@@ -500,8 +649,10 @@ async def dashboard():
     cheques_aberto_face = 0.0
     cheques_recebidos_qtd = 0
     cheques_aberto_qtd = 0
+    cheques_juros_pago = 0.0
     for o in ops:
         for ch in o.get("cheques", []):
+            cheques_juros_pago += ch.get("juros_pago", 0) or 0
             if ch.get("recebido"):
                 cheques_recebidos_face += ch.get("valor", 0)
                 cheques_recebidos_qtd += 1
@@ -517,19 +668,19 @@ async def dashboard():
     emp_aberto_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "aberto")
     emp_quitado_total = sum(e.get("valor_total", 0) for e in emps if e.get("status") == "quitado")
     emp_quitado_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "quitado")
+    emp_juros_pago = sum(e.get("juros_pago", 0) or 0 for e in emps)
 
     capital_emprestado = round(op_total_liquido + emp_principal, 2)
     saldo_a_receber = round(cheques_aberto_face + emp_aberto_principal + emp_aberto_juros, 2)
-    juros_total = round(op_total_juros + emp_quitado_juros, 2)
+    juros_pago_total = round(cheques_juros_pago + emp_juros_pago, 2)
+    juros_total = round(op_total_juros + emp_quitado_juros + juros_pago_total, 2)
     juros_a_receber = round(emp_aberto_juros, 2)
 
     despesas_total = round(op_despesas + emp_despesas, 2)
     liquido_empresa = round(juros_total - despesas_total, 2)
 
     # SALDO DE CAIXA
-    # Entradas: cheques recebidos (face) + empréstimos quitados (principal+juros)
-    # Saídas: líquido pago em cheques + principal emprestado + todas despesas
-    entradas_caixa = round(cheques_recebidos_face + emp_quitado_total, 2)
+    entradas_caixa = round(cheques_recebidos_face + emp_quitado_total + juros_pago_total, 2)
     saidas_caixa = round(op_total_liquido + emp_principal + despesas_total, 2)
     saldo_caixa = round(entradas_caixa - saidas_caixa, 2)
 
@@ -578,6 +729,95 @@ async def dashboard():
 
 
 app.include_router(api_router)
+
+
+# ---------- Push Notifications ----------
+class RegisterPushBody(BaseModel):
+    user_id: str
+    platform: str
+    device_token: str
+
+
+@api_router.post("/register-push", status_code=201)
+async def register_push(body: RegisterPushBody):
+    try:
+        resp = await _push_client.post("/api/v1/push/users/register", json=body.model_dump())
+    except Exception as e:
+        logger.warning(f"Push register failed: {e}")
+        raise HTTPException(502, "Push provider unavailable")
+    if resp.status_code == 401:
+        raise HTTPException(500, "EMERGENT_PUSH_KEY missing or invalid")
+    if resp.status_code >= 500:
+        raise HTTPException(502, "Push provider unavailable")
+    resp.raise_for_status()
+    return {"status": "registered"}
+
+
+async def send_push(recipients: List[str], data: dict, idempotency_key: Optional[str] = None) -> None:
+    if not recipients:
+        return
+    if len(recipients) > 100:
+        raise ValueError("max 100 recipients per /trigger call")
+    if "title" not in data or "message" not in data:
+        raise ValueError("data must include title and message")
+    payload: dict = {"recipients": recipients, "data": data}
+    if idempotency_key:
+        payload["$idempotency_key"] = idempotency_key
+    resp = await _push_client.post("/api/v1/push/trigger", json=payload)
+    if resp.status_code >= 500:
+        raise HTTPException(502, "Push provider unavailable")
+    resp.raise_for_status()
+
+
+@api_router.post("/notify-due")
+async def notify_due(user_id: str):
+    """Envia notificações para o usuário sobre cheques/empréstimos vencendo hoje ou amanhã."""
+    today = datetime.now(timezone.utc).date()
+    tomorrow = today + timedelta(days=1)
+    ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
+    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+
+    sent = 0
+    for o in ops:
+        for ch in o.get("cheques", []):
+            if ch.get("recebido"):
+                continue
+            try:
+                venc = _parse_date(ch.get("vencimento"))
+            except Exception:
+                continue
+            if venc == today:
+                await _safe_push(user_id, "Cheque vence hoje!",
+                                 f"{o.get('client_name','')} · R$ {ch.get('valor',0):.2f}".replace(".", ","))
+                sent += 1
+            elif venc == tomorrow:
+                await _safe_push(user_id, "Cheque vence amanhã",
+                                 f"{o.get('client_name','')} · R$ {ch.get('valor',0):.2f}".replace(".", ","))
+                sent += 1
+
+    for e in emps:
+        if e.get("status") != "aberto":
+            continue
+        try:
+            venc = _parse_date(e.get("data_vencimento"))
+        except Exception:
+            continue
+        if venc == today:
+            await _safe_push(user_id, "Empréstimo vence hoje!",
+                             f"{e.get('client_name','')} · R$ {e.get('valor_total',0):.2f}".replace(".", ","))
+            sent += 1
+        elif venc == tomorrow:
+            await _safe_push(user_id, "Empréstimo vence amanhã",
+                             f"{e.get('client_name','')} · R$ {e.get('valor_total',0):.2f}".replace(".", ","))
+            sent += 1
+    return {"sent": sent}
+
+
+async def _safe_push(user_id: str, title: str, message: str):
+    try:
+        await send_push([user_id], {"title": title, "message": message})
+    except Exception as e:
+        logger.warning(f"Push send failed: {e}")
 
 app.add_middleware(
     CORSMiddleware,

@@ -6,25 +6,43 @@ import {
   FlatList,
   TouchableOpacity,
   RefreshControl,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
-import { api, Operacao } from "@/src/lib/api";
+import { api } from "@/src/lib/api";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
+type DividaItem = {
+  type: "cheque" | "emprestimo";
+  id: string;
+  op_id?: string;
+  idx?: number;
+  client_name: string;
+  valor: number;
+  juros: number;
+  vencimento: string;
+  dias_para_vencer: number;
+  vencido: boolean;
+  label: string;
+  observacao?: string;
+};
+
 export default function Historico() {
   const router = useRouter();
-  const [ops, setOps] = useState<Operacao[]>([]);
+  const [data, setData] = useState<{ total_aberto: number; total_vencido: number; qtd: number; items: DividaItem[] } | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const list = await api.listOperations();
-      setOps(list);
+      const d = await api.dividas();
+      setData(d);
     } catch (e) {
       console.warn(e);
     } finally {
@@ -42,136 +60,164 @@ export default function Historico() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
-        <Text style={styles.title}>Histórico</Text>
-        <Text style={styles.subtitle}>{ops.length} operações</Text>
+        <Text style={styles.title}>Histórico de Dívidas</Text>
+        <Text style={styles.subtitle}>
+          {data?.qtd ?? 0} em aberto · ordenado por vencimento
+        </Text>
       </View>
 
-      <FlatList
-        data={ops}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
-        ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              load();
-            }}
-            tintColor={colors.primary}
-          />
-        }
-        ListEmptyComponent={
-          !loading ? (
+      <View style={styles.summary}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.summaryLabel}>Total em aberto</Text>
+          <Text style={styles.summaryValue}>{formatBRL(data?.total_aberto ?? 0)}</Text>
+        </View>
+        <View style={styles.summaryDivider} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.summaryLabel}>Vencido</Text>
+          <Text style={[styles.summaryValue, { color: colors.danger }]}>
+            {formatBRL(data?.total_vencido ?? 0)}
+          </Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+      ) : (
+        <FlatList
+          data={data?.items ?? []}
+          keyExtractor={(it) => it.id}
+          contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
+          ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                load();
+              }}
+              tintColor={colors.primary}
+            />
+          }
+          ListEmptyComponent={
             <View style={styles.empty}>
-              <Ionicons name="receipt-outline" size={48} color={colors.textTertiary} />
-              <Text style={styles.emptyText}>Sem operações ainda</Text>
-              <Text style={styles.emptyHint}>Crie uma na aba Nova</Text>
+              <Ionicons name="checkmark-circle-outline" size={48} color={colors.primary} />
+              <Text style={styles.emptyText}>Nenhuma dívida em aberto</Text>
             </View>
-          ) : null
-        }
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={styles.card}
-            onPress={() => router.push(`/operacao/${item.id}`)}
-            testID={`op-${item.id}`}
-          >
-            <View style={styles.cardTop}>
-              <Text style={styles.cardClient}>
-                {item.client_name || "Sem cliente"}
-              </Text>
-              <View
-                style={[
-                  styles.badge,
-                  item.tipo_juros === "composto" && styles.badgeWarn,
-                ]}
+          }
+          renderItem={({ item }) => {
+            const dest =
+              item.type === "cheque"
+                ? `/operacao/${item.op_id}`
+                : `/emprestimo/${item.id}`;
+            const statusColor = item.vencido
+              ? colors.danger
+              : item.dias_para_vencer <= 3
+              ? colors.warning
+              : colors.primary;
+            return (
+              <TouchableOpacity
+                style={[styles.card, { borderColor: statusColor + "40" }]}
+                onPress={() => router.push(dest)}
+                testID={`divida-${item.id}`}
               >
-                <Text
-                  style={[
-                    styles.badgeText,
-                    item.tipo_juros === "composto" && styles.badgeWarnText,
-                  ]}
-                >
-                  {item.tipo_juros.toUpperCase()}
+                <View style={styles.cardTop}>
+                  <View style={styles.typeBadge}>
+                    <Ionicons
+                      name={item.type === "cheque" ? "document-text-outline" : "cash-outline"}
+                      size={12}
+                      color={colors.primary}
+                    />
+                    <Text style={styles.typeBadgeText}>
+                      {item.type === "cheque" ? "CHEQUE" : "EMPRÉSTIMO"}
+                    </Text>
+                  </View>
+                  <View style={[styles.statusChip, { backgroundColor: statusColor + "1A", borderColor: statusColor + "40" }]}>
+                    <Text style={[styles.statusText, { color: statusColor }]}>
+                      {item.vencido
+                        ? `VENCIDO ${-item.dias_para_vencer}d`
+                        : item.dias_para_vencer === 0
+                        ? "VENCE HOJE"
+                        : `${item.dias_para_vencer}d`}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.cardClient}>{item.client_name}</Text>
+                <Text style={styles.cardMeta}>
+                  Venc {isoToBrDate(item.vencimento)} · {item.label}
                 </Text>
-              </View>
-            </View>
-            <Text style={styles.cardDate}>
-              {isoToBrDate(item.data_operacao)} · {item.cheques.length} cheque(s) · {item.taxa.toFixed(2).replace(".", ",")}% {item.periodo_taxa === "mensal" ? "a.m." : "a.d."}
-            </Text>
-            <View style={styles.row}>
-              <View style={styles.col}>
-                <Text style={styles.colLabel}>Bruto</Text>
-                <Text style={styles.colValue}>{formatBRL(item.total_bruto)}</Text>
-              </View>
-              <View style={styles.col}>
-                <Text style={styles.colLabel}>Juros</Text>
-                <Text style={[styles.colValue, { color: colors.danger }]}>
-                  {formatBRL(item.total_juros)}
-                </Text>
-              </View>
-              <View style={styles.col}>
-                <Text style={styles.colLabel}>Líquido</Text>
-                <Text style={[styles.colValue, { color: colors.primary }]}>
-                  {formatBRL(item.total_liquido)}
-                </Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        )}
-      />
+                {!!item.observacao && (
+                  <Text style={styles.cardObs} numberOfLines={1}>
+                    {item.observacao}
+                  </Text>
+                )}
+                <View style={styles.row}>
+                  <View style={styles.col}>
+                    <Text style={styles.colLabel}>Valor</Text>
+                    <Text style={styles.colValue}>{formatBRL(item.valor)}</Text>
+                  </View>
+                  <View style={styles.col}>
+                    <Text style={styles.colLabel}>Juros</Text>
+                    <Text style={[styles.colValue, { color: colors.primary }]}>
+                      {formatBRL(item.juros)}
+                    </Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            );
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  header: { padding: space.lg },
-  title: { color: colors.textPrimary, fontSize: 28, fontWeight: "700", letterSpacing: -0.5 },
+  header: { padding: space.lg, paddingBottom: space.sm },
+  title: { color: colors.textPrimary, fontSize: 24, fontWeight: "700", letterSpacing: -0.5 },
   subtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 4 },
-  card: {
+  summary: {
+    marginHorizontal: space.lg,
+    marginBottom: space.sm,
     backgroundColor: colors.surface,
     borderColor: colors.border,
     borderWidth: 1,
     borderRadius: radius.lg,
+    flexDirection: "row",
     padding: space.lg,
+    alignItems: "center",
   },
-  cardTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  cardClient: { color: colors.textPrimary, fontSize: 15, fontWeight: "600" },
-  badge: {
+  summaryDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: space.md, height: 30 },
+  summaryLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
+  summaryValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 16, fontWeight: "700", marginTop: 4 },
+  card: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: space.md,
+  },
+  cardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
+  typeBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     backgroundColor: "rgba(16,185,129,0.12)",
     borderColor: "rgba(16,185,129,0.25)",
     borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: radius.sm,
   },
-  badgeText: { color: colors.primary, fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
-  badgeWarn: { backgroundColor: "rgba(245,158,11,0.12)", borderColor: "rgba(245,158,11,0.25)" },
-  badgeWarnText: { color: colors.warning },
-  cardDate: {
-    color: colors.textTertiary,
-    fontSize: 12,
-    fontFamily: "monospace",
-    marginTop: 4,
-    marginBottom: 12,
-  },
-  row: { flexDirection: "row", justifyContent: "space-between" },
+  typeBadgeText: { color: colors.primary, fontSize: 9, fontWeight: "700", letterSpacing: 0.5 },
+  statusChip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.sm, borderWidth: 1 },
+  statusText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
+  cardClient: { color: colors.textPrimary, fontSize: 15, fontWeight: "600" },
+  cardMeta: { color: colors.textTertiary, fontSize: 11, fontFamily: "monospace", marginTop: 2 },
+  cardObs: { color: colors.textSecondary, fontSize: 11, marginTop: 4 },
+  row: { flexDirection: "row", marginTop: 10, gap: space.md },
   col: { flex: 1 },
-  colLabel: {
-    color: colors.textTertiary,
-    fontSize: 10,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  colValue: {
-    color: colors.textPrimary,
-    fontFamily: "monospace",
-    fontSize: 12,
-    fontWeight: "700",
-    marginTop: 2,
-  },
+  colLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
+  colValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 13, fontWeight: "700", marginTop: 2 },
   empty: { alignItems: "center", marginTop: 80, gap: 8 },
-  emptyText: { color: colors.textSecondary, fontSize: 14, fontWeight: "600", marginTop: 8 },
-  emptyHint: { color: colors.textTertiary, fontSize: 12 },
+  emptyText: { color: colors.textPrimary, fontSize: 14, fontWeight: "600", marginTop: 8 },
 });

@@ -149,6 +149,43 @@ export const api = {
     fetch(url(`/operations/${opId}/cheques/${idx}/receber`), { method: "POST" }).then(handle),
   devolverCheque: (opId: string, idx: number): Promise<Operacao> =>
     fetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
+  receberJurosCheque: (opId: string, idx: number): Promise<Operacao> =>
+    fetch(url(`/operations/${opId}/cheques/${idx}/receber-juros`), { method: "POST" }).then(handle),
+  receberJurosEmprestimo: (id: string, prazoExtra?: number): Promise<Emprestimo> =>
+    fetch(url(`/emprestimos/${id}/receber-juros${prazoExtra ? `?prazo_dias_extra=${prazoExtra}` : ""}`), {
+      method: "POST",
+    }).then(handle),
+  dividas: (): Promise<{
+    total_aberto: number;
+    total_vencido: number;
+    qtd: number;
+    items: Array<{
+      type: "cheque" | "emprestimo";
+      id: string;
+      op_id?: string;
+      idx?: number;
+      client_id?: string | null;
+      client_name: string;
+      telefone?: string;
+      valor: number;
+      principal?: number;
+      juros: number;
+      juros_pago?: number;
+      vencimento: string;
+      dias_para_vencer: number;
+      vencido: boolean;
+      label: string;
+      observacao?: string;
+    }>;
+  }> => fetch(url("/dividas")).then(handle),
+  registerPush: (body: { user_id: string; platform: string; device_token: string }) =>
+    fetch(url("/register-push"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(handle),
+  notifyDue: (user_id: string) =>
+    fetch(url(`/notify-due?user_id=${encodeURIComponent(user_id)}`), { method: "POST" }).then(handle),
 
   // empréstimos
   calcEmprestimo: (body: {

@@ -28,13 +28,12 @@ import {
 import { colors, radius, space } from "@/src/lib/theme";
 
 type ChequeDraft = {
-  numero: string;
-  banco: string;
+  observacao: string;
   valorText: string;
   vencimentoText: string;
 };
 
-const emptyCheque = (): ChequeDraft => ({ numero: "", banco: "", valorText: "", vencimentoText: "" });
+const emptyCheque = (): ChequeDraft => ({ observacao: "", valorText: "", vencimentoText: "" });
 
 export default function NovaOperacao() {
   const router = useRouter();
@@ -80,6 +79,7 @@ export default function NovaOperacao() {
     [dataOperacaoText],
   );
 
+  // Para salvar, exigimos todos os campos preenchidos em cada cheque incluído.
   const buildPayloadCheques = useCallback((): Cheque[] => {
     return cheques
       .map((c) => {
@@ -87,8 +87,7 @@ export default function NovaOperacao() {
         const vencISO = brDateToISO(c.vencimentoText);
         if (!valor || !vencISO) return null;
         return {
-          numero: c.numero,
-          banco: c.banco,
+          observacao: c.observacao,
           valor,
           vencimento: vencISO,
         } as Cheque;
@@ -97,7 +96,6 @@ export default function NovaOperacao() {
   }, [cheques]);
 
   // Para o preview, mandamos TODOS os cheques mantendo o índice original.
-  // Campos faltantes recebem valor=0 e vencimento=data_operacao (juros=0).
   const buildPreviewCheques = useCallback((): { cheques: Cheque[]; anyValid: boolean } => {
     const baseISO = brDateToISO(dataOperacaoText) ?? todayISO();
     let anyValid = false;
@@ -106,8 +104,7 @@ export default function NovaOperacao() {
       const vencISO = brDateToISO(c.vencimentoText);
       if (valor > 0 && vencISO) anyValid = true;
       return {
-        numero: c.numero,
-        banco: c.banco,
+        observacao: c.observacao,
         valor: valor || 0,
         vencimento: vencISO || baseISO,
       } as Cheque;
@@ -355,42 +352,29 @@ export default function NovaOperacao() {
                     </View>
                   )}
 
-                  {/* Vencimento */}
-                  <View style={{ marginTop: space.md }}>
-                    <Text style={styles.miniLabel}>Vencimento</Text>
-                    <TextInput
-                      style={styles.input}
-                      value={c.vencimentoText}
-                      onChangeText={(t) => updateCheque(idx, { vencimentoText: formatDateInput(t) })}
-                      keyboardType="numeric"
-                      placeholder="DD/MM/AAAA"
-                      placeholderTextColor={colors.textTertiary}
-                      testID={`input-venc-${idx}`}
-                    />
-                  </View>
-
-                  {/* Nº e Banco */}
+                  {/* Vencimento + Observação */}
                   <View style={styles.rowFields}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.miniLabel}>Nº (opcional)</Text>
+                      <Text style={styles.miniLabel}>Vencimento</Text>
                       <TextInput
                         style={styles.input}
-                        value={c.numero}
-                        onChangeText={(t) => updateCheque(idx, { numero: t })}
-                        placeholder="000123"
+                        value={c.vencimentoText}
+                        onChangeText={(t) => updateCheque(idx, { vencimentoText: formatDateInput(t) })}
+                        keyboardType="numeric"
+                        placeholder="DD/MM/AAAA"
                         placeholderTextColor={colors.textTertiary}
-                        testID={`input-numero-${idx}`}
+                        testID={`input-venc-${idx}`}
                       />
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.miniLabel}>Banco (opcional)</Text>
+                    <View style={{ flex: 1.5 }}>
+                      <Text style={styles.miniLabel}>Observação</Text>
                       <TextInput
                         style={styles.input}
-                        value={c.banco}
-                        onChangeText={(t) => updateCheque(idx, { banco: t })}
-                        placeholder="Itaú, BB, ..."
+                        value={c.observacao}
+                        onChangeText={(t) => updateCheque(idx, { observacao: t })}
+                        placeholder="ex: Banco, nº, ..."
                         placeholderTextColor={colors.textTertiary}
-                        testID={`input-banco-${idx}`}
+                        testID={`input-obs-${idx}`}
                       />
                     </View>
                   </View>

@@ -98,6 +98,28 @@ export default function OperacaoDetalhe() {
     }
   };
 
+  const receberJuros = (idx: number) => {
+    if (!op) return;
+    Alert.alert(
+      "Receber só os juros",
+      "Vai marcar os juros atuais como recebidos e zerar a contagem. O cheque continua em aberto pelo valor de face.",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Receber juros",
+          onPress: async () => {
+            try {
+              const next = await api.receberJurosCheque(op.id, idx);
+              setOp(next);
+            } catch (e: any) {
+              Alert.alert("Erro", e?.message ?? "Falha");
+            }
+          },
+        },
+      ],
+    );
+  };
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -212,6 +234,21 @@ export default function OperacaoDetalhe() {
                     {c.recebido ? "Marcar como aberto" : "Marcar como recebido"}
                   </Text>
                 </TouchableOpacity>
+                {!c.recebido && (
+                  <TouchableOpacity
+                    style={styles.recJurosBtn}
+                    onPress={() => receberJuros(i)}
+                    testID={`receber-juros-${i}`}
+                  >
+                    <Ionicons name="trending-up" size={14} color={colors.warning} />
+                    <Text style={styles.recJurosText}>Receber só os juros</Text>
+                  </TouchableOpacity>
+                )}
+                {(c.juros_pago || 0) > 0 && (
+                  <Text style={styles.jurosPagoLabel}>
+                    Juros já pagos: {formatBRL(c.juros_pago || 0)}
+                  </Text>
+                )}
               </View>
             </View>
           ))}
@@ -348,6 +385,21 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   toggleChequeText: { color: colors.primary, fontSize: 11, fontWeight: "700" },
+  recJurosBtn: {
+    marginTop: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    borderColor: "rgba(245,158,11,0.3)",
+    borderWidth: 1,
+    borderRadius: radius.pill,
+  },
+  recJurosText: { color: colors.warning, fontSize: 11, fontWeight: "700" },
+  jurosPagoLabel: { color: colors.textTertiary, fontSize: 10, marginTop: 4, fontStyle: "italic" },
   chequeIndex: {
     width: 28,
     height: 28,

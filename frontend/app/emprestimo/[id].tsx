@@ -74,6 +74,31 @@ export default function EmprestimoDetalhe() {
     }
   };
 
+  const onReceberJuros = () => {
+    if (!emp) return;
+    Alert.alert(
+      "Receber só os juros (rolagem)",
+      `Vai receber R$ ${emp.juros_total.toFixed(2).replace(".", ",")} agora. O principal (${formatBRL(emp.valor_principal)}) continua em aberto e novos juros vão ser calculados por mais ${emp.prazo_dias} dias.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Receber juros",
+          onPress: async () => {
+            setActing(true);
+            try {
+              const next = await api.receberJurosEmprestimo(emp.id);
+              setEmp(next);
+            } catch (e: any) {
+              Alert.alert("Erro", e?.message ?? "Falha");
+            } finally {
+              setActing(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const onDelete = () => {
     if (!emp) return;
     Alert.alert("Excluir empréstimo?", "Esta ação não pode ser desfeita.", [
@@ -181,6 +206,17 @@ export default function EmprestimoDetalhe() {
       </ScrollView>
 
       <View style={styles.footer}>
+        {isOpen && (
+          <TouchableOpacity
+            style={styles.recJurosBtn}
+            onPress={onReceberJuros}
+            disabled={acting}
+            testID="emp-receber-juros"
+          >
+            <Ionicons name="trending-up" size={16} color={colors.warning} />
+            <Text style={styles.recJurosText}>Receber só os juros (rolagem)</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={[
             styles.toggleBtn,
@@ -301,4 +337,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   toggleText: { fontSize: 15, fontWeight: "700" },
+  recJurosBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderColor: "rgba(245,158,11,0.4)",
+    borderWidth: 1,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    marginBottom: space.md,
+  },
+  recJurosText: { color: colors.warning, fontSize: 14, fontWeight: "700" },
 });
