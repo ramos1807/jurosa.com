@@ -96,9 +96,28 @@ export default function NovaOperacao() {
       .filter(Boolean) as Cheque[];
   }, [cheques]);
 
+  // Para o preview, mandamos TODOS os cheques mantendo o índice original.
+  // Campos faltantes recebem valor=0 e vencimento=data_operacao (juros=0).
+  const buildPreviewCheques = useCallback((): { cheques: Cheque[]; anyValid: boolean } => {
+    const baseISO = brDateToISO(dataOperacaoText) ?? todayISO();
+    let anyValid = false;
+    const out = cheques.map((c) => {
+      const valor = parseBRL(c.valorText);
+      const vencISO = brDateToISO(c.vencimentoText);
+      if (valor > 0 && vencISO) anyValid = true;
+      return {
+        numero: c.numero,
+        banco: c.banco,
+        valor: valor || 0,
+        vencimento: vencISO || baseISO,
+      } as Cheque;
+    });
+    return { cheques: out, anyValid };
+  }, [cheques, dataOperacaoText]);
+
   useEffect(() => {
-    const valids = buildPayloadCheques();
-    if (valids.length === 0 || taxaNum <= 0) {
+    const { cheques: previewCheques, anyValid } = buildPreviewCheques();
+    if (!anyValid || taxaNum <= 0) {
       setPreview(null);
       return;
     }
@@ -106,7 +125,7 @@ export default function NovaOperacao() {
     const t = setTimeout(async () => {
       try {
         const res = await api.calc({
-          cheques: valids,
+          cheques: previewCheques,
           tipo_juros: tipoJuros,
           taxa: taxaNum,
           periodo_taxa: periodoTaxa,
@@ -120,7 +139,7 @@ export default function NovaOperacao() {
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [buildPayloadCheques, taxaNum, tipoJuros, periodoTaxa, dataOperacaoISO]);
+  }, [buildPreviewCheques, taxaNum, tipoJuros, periodoTaxa, dataOperacaoISO]);
 
   const addCheque = () => setCheques((arr) => [...arr, emptyCheque()]);
   const removeCheque = (idx: number) =>

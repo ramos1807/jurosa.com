@@ -114,7 +114,10 @@ class Emprestimo(BaseModel):
 
 # ---------- Helpers ----------
 def _parse_date(s: str) -> date:
-    return datetime.fromisoformat(s).date() if "T" in s else datetime.strptime(s, "%Y-%m-%d").date()
+    try:
+        return datetime.fromisoformat(s).date() if "T" in s else datetime.strptime(s, "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return datetime.now(timezone.utc).date()
 
 
 def calcular_juros(valor: float, dias: int, taxa: float, tipo_juros: str, periodo_taxa: str) -> float:

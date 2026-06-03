@@ -57,8 +57,15 @@ export const brDateToISO = (text: string): string | null => {
   const m = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!m) return null;
   const [, dd, mm, yyyy] = m;
+  const day = parseInt(dd, 10);
+  const month = parseInt(mm, 10);
+  const year = parseInt(yyyy, 10);
+  if (year < 1900 || year > 2999) return null;
+  if (month < 1 || month > 12) return null;
+  if (day < 1 || day > 31) return null;
   const d = new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
   if (isNaN(d.getTime())) return null;
+  if (d.getFullYear() !== year || d.getMonth() + 1 !== month || d.getDate() !== day) return null;
   return `${yyyy}-${mm}-${dd}`;
 };
 

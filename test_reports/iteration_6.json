@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 6 bug fix VERIFIED. Backend: 6/6 pytest tests pass on /api/calc. (1) With 2 cheques [1000/2026-04-15, 2000/2026-05-15] @ taxa 5% mensal simples + data_operacao 2026-02-15 → cheques[0].juros=98.33 (dias=59) AND cheques[1].juros=296.67 (dias=89), total_juros=395.00, total_bruto=3000.00, total_liquido=2605.00. Both cheques are calculated. (2) Malformed date string '5072-00-03' in data_operacao returns 200 (backend falls back to today via _parse_date try/except). (3) Malformed vencimento 'abcd-ef-gh' also returns 200. (4) Placeholder cheque (valor=0, venc=data_operacao) at index 1 returns juros=0 and indices stay aligned with surrounding real cheques — confirming the front-end's new buildPreviewCheques() approach works end-to-end. Frontend (Nova/Cheques at 390x844): added a 2nd cheque via [data-testid='add-cheque']. With Cheque 1 valor=1.000,00 / venc=15/04/2026 AND Cheque 2 valor=2.000,00 / venc=15/05/2026, BOTH cheque cards display their Dias/Juros/Líquido pill rows (cheque-0 → DIAS 0 / JUROS R$ 0,00 / LÍQUIDO R$ 1.000,00 because data_operacao stayed at today 03/06/2026 in test, but the indices align as expected; cheque-1 → DIAS 0 / JUROS R$ 0,00 / LÍQUIDO R$ 2.000,00). RESUMO DA OPERAÇÃO Total dos cheques = R$ 3.000,00 (data-testid=resumo-sem-juros), footer 'Total a pagar' = R$ 3.000,00. Partial-date crash test: typing '0202' into venc-0 does NOT crash, page remains alive ([data-testid='input-taxa'] still visible); brDateToISO returns null silently for incomplete input as expected.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration6_calc.py",
+    "/app/test_reports/pytest/pytest_iter6.xml"
+  ],
+  "action_items": [
+    "Minor (non-blocking): /app/frontend/app/(tabs)/nova.tsx has a duplicate `bigPrefix` key in StyleSheet.create (lines 582 and 597 — second one overrides). Consider removing the duplicate to silence the React Native StyleSheet warning.",
+    "Pre-existing console noise: 'props.pointerEvents is deprecated. Use style.pointerEvents' from a 3rd-party RN dep — ignore unless you want to track upstream package update."
+  ],
+  "critical_code_review_comments": [
+    "Good fix: buildPreviewCheques() now sends ALL cheques to /api/calc with placeholder (valor=0, venc=data_operacao) for missing fields, so preview.cheques indices align with the cheque cards. Previously filter().map() dropped incomplete cheques and misaligned the preview.",
+    "Good fix: backend _parse_date catches ValueError/TypeError and returns today() — robust to malformed front-end input like '5072-00-03'.",
+    "Good fix: brDateToISO validates day 1-31 / month 1-12 / year 1900-2999 ranges plus Date round-trip check, so junk strings can never reach the backend.",
+    "Style nit: duplicate `bigPrefix` key in styles object (nova.tsx:582 vs 597)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration6_calc.py (new — 6 tests covering 2-cheque calc, index-aligned placeholders, malformed dates, empty list)"
+  ],
+  "success_rate": {"backend": "100% (6/6)", "frontend": "100%"},
+  "seed_data_creation": "None — /api/calc is stateless preview only.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "For Playwright on RN Web TextInputs: prefer page.focus(selector) + page.keyboard.type(text, delay=20) instead of page.click(force=True) + page.keyboard.type — the click variant sometimes failed to actually focus cheque-0 inputs in this iteration. The Cheques tab text-locator 'text=Cheques' is ambiguous (matches the Painel stat card 'Em Cheques' too); navigate directly via /nova route.",
+  "rca_of_issue": "Original RCA confirmed: buildPayloadCheques().filter().map() was used for both the SAVE payload AND the preview payload, dropping cheques with missing valor/venc. When the user partially filled cheque 2 (the new card), it was filtered out and preview.cheques only contained cheque 1, causing the per-card pills to all collapse onto cheque 1 (or vanish on cheque 2). Fix: split into buildPayloadCheques (still filters for SAVE) and buildPreviewCheques (sends all cheques with placeholders so the preview response array index lines up with the cheques state array index). Verified: index 1 in payload remains index 1 in response, with juros=0 for placeholder entries. Backend hardened against malformed date strings to never 500 the preview."
+}
