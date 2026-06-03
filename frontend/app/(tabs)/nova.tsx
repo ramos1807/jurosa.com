@@ -37,6 +37,55 @@ const emptyCheque = (): ChequeDraft => ({ observacao: "", valorText: "", vencime
 
 export default function NovaOperacao() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tipo?: string }>();
+  const [tipo, setTipo] = useState<"escolher" | "cheque">(
+    params.tipo === "cheque" ? "cheque" : "escolher",
+  );
+
+  if (tipo === "escolher") {
+    return (
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <View style={styles.chooserBox}>
+          <Text style={styles.chooserTitle}>Nova operação</Text>
+          <Text style={styles.chooserSubtitle}>Escolha o tipo de operação</Text>
+          <TouchableOpacity
+            style={styles.choiceCard}
+            onPress={() => setTipo("cheque")}
+            testID="choose-cheque"
+          >
+            <View style={styles.choiceIcon}>
+              <Ionicons name="document-text" size={28} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.choiceTitle}>Troca de Cheque</Text>
+              <Text style={styles.choiceDesc}>1+ cheques · juros descontado na entrega</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={colors.textTertiary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.choiceCard}
+            onPress={() => router.push("/emprestimos?new=1")}
+            testID="choose-emprestimo"
+          >
+            <View style={styles.choiceIcon}>
+              <Ionicons name="cash" size={28} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.choiceTitle}>Empréstimo</Text>
+              <Text style={styles.choiceDesc}>Capital · prazo · juros sobre principal</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={colors.textTertiary} />
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return <ChequeForm onBack={() => setTipo("escolher")} />;
+}
+
+function ChequeForm({ onBack }: { onBack: () => void }) {
+  const router = useRouter();
 
   const [tipoJuros, setTipoJuros] = useState<"simples" | "composto">("simples");
   const [periodoTaxa, setPeriodoTaxa] = useState<"mensal" | "diaria">("mensal");
@@ -196,8 +245,15 @@ export default function NovaOperacao() {
           keyboardShouldPersistTaps="handled"
           testID="nova-scroll"
         >
-          <Text style={styles.title}>Troca de Cheques</Text>
-          <Text style={styles.subtitle}>Adicione quantos cheques quiser na operação</Text>
+          <View style={styles.titleRow}>
+            <TouchableOpacity onPress={onBack} style={styles.backBtn} testID="back-to-chooser">
+              <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>Troca de Cheques</Text>
+              <Text style={styles.subtitle}>Adicione quantos cheques quiser na operação</Text>
+            </View>
+          </View>
 
           {/* Cliente */}
           <View style={styles.card}>
@@ -522,6 +578,31 @@ function Pill({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  chooserBox: { padding: space.xl, gap: space.md },
+  chooserTitle: { color: colors.textPrimary, fontSize: 28, fontWeight: "700", letterSpacing: -0.5, marginTop: space.lg },
+  chooserSubtitle: { color: colors.textSecondary, fontSize: 13, marginBottom: space.lg },
+  choiceCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: space.lg,
+  },
+  choiceIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "rgba(16,185,129,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  choiceTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },
+  choiceDesc: { color: colors.textTertiary, fontSize: 12, marginTop: 2 },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: space.md },
+  backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center", marginLeft: -8 },
   scroll: { padding: space.lg, paddingBottom: 0 },
   title: { color: colors.textPrimary, fontSize: 26, fontWeight: "700", letterSpacing: -0.5 },
   subtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 4, marginBottom: space.lg },

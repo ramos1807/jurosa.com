@@ -13,7 +13,7 @@ import {
   FlatList,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { api, Emprestimo, Client } from "@/src/lib/api";
@@ -30,8 +30,9 @@ import { colors, radius, space } from "@/src/lib/theme";
 
 export default function EmprestimosScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ new?: string }>();
   const [list, setList] = useState<Emprestimo[]>([]);
-  const [showNew, setShowNew] = useState(false);
+  const [showNew, setShowNew] = useState(params.new === "1");
 
   const load = useCallback(async () => {
     try {
