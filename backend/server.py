@@ -423,6 +423,7 @@ async def devedores():
             cur = agg.setdefault(k, {
                 "client_id": cid,
                 "client_name": cname,
+                "telefone": "",
                 "cheques_qtd": 0,
                 "cheques_valor": 0.0,
                 "emp_qtd": 0,
@@ -440,6 +441,7 @@ async def devedores():
         cur = agg.setdefault(k, {
             "client_id": cid,
             "client_name": cname,
+            "telefone": "",
             "cheques_qtd": 0,
             "cheques_valor": 0.0,
             "emp_qtd": 0,
@@ -447,6 +449,12 @@ async def devedores():
         })
         cur["emp_qtd"] += 1
         cur["emp_valor"] += e.get("valor_principal", 0) + e.get("juros_total", 0)
+
+    # Enrich with telefone from clients collection
+    tel_by_id = {c["id"]: c.get("telefone", "") for c in clients}
+    for v in agg.values():
+        if v.get("client_id"):
+            v["telefone"] = tel_by_id.get(v["client_id"], "")
 
     items = []
     for v in agg.values():
@@ -456,6 +464,7 @@ async def devedores():
         items.append({
             "client_id": v["client_id"],
             "client_name": v["client_name"],
+            "telefone": v.get("telefone", ""),
             "cheques_qtd": v["cheques_qtd"],
             "cheques_valor": round(v["cheques_valor"], 2),
             "emp_qtd": v["emp_qtd"],

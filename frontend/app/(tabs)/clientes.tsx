@@ -10,10 +10,12 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Contacts from "expo-contacts";
 
 import { api, Client } from "@/src/lib/api";
 import { formatCPF, formatPhone } from "@/src/lib/format";
@@ -62,6 +64,45 @@ export default function Clientes() {
       Alert.alert("Erro", e?.message ?? "Falha");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const importFromContacts = async () => {
+    if (Platform.OS === "web") {
+      Alert.alert(
+        "Indisponível no navegador",
+        "Importar da agenda só funciona no app instalado no celular.",
+      );
+      return;
+    }
+    try {
+      let { status, canAskAgain } = await Contacts.getPermissionsAsync();
+      if (status !== "granted" && canAskAgain) {
+        const req = await Contacts.requestPermissionsAsync();
+        status = req.status;
+        canAskAgain = req.canAskAgain;
+      }
+      if (status !== "granted") {
+        Alert.alert(
+          "Permissão negada",
+          "Para importar contatos preciso de acesso à sua agenda.",
+          canAskAgain
+            ? [{ text: "OK" }]
+            : [
+                { text: "Cancelar", style: "cancel" },
+                { text: "Abrir Ajustes", onPress: () => Linking.openSettings() },
+              ],
+        );
+        return;
+      }
+      const picked = await Contacts.presentContactPickerAsync();
+      if (!picked) return;
+      const phone = picked.phoneNumbers?.[0]?.number ?? "";
+      setNome(picked.name ?? "");
+      setTelefone(formatPhone(phone));
+      setCpf("");
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Não foi possível abrir a agenda.");
     }
   };
 
@@ -140,6 +181,15 @@ export default function Clientes() {
           <View style={styles.modalSheet}>
             <View style={styles.dragHandle} />
             <Text style={styles.modalTitle}>Novo Cliente</Text>
+
+            <TouchableOpacity
+              style={styles.importBtn}
+              onPress={importFromContacts}
+              testID="modal-import-agenda"
+            >
+              <Ionicons name="people-circle-outline" size={18} color={colors.primary} />
+              <Text style={styles.importBtnText}>Importar da agenda do celular</Text>
+            </TouchableOpacity>
 
             <Text style={styles.fieldLabel}>Nome*</Text>
             <TextInput
@@ -252,6 +302,20 @@ const styles = StyleSheet.create({
     marginBottom: space.lg,
   },
   modalTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "700", marginBottom: space.lg },
+  importBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderColor: "rgba(16,185,129,0.4)",
+    borderWidth: 1,
+    borderStyle: "dashed",
+    backgroundColor: "rgba(16,185,129,0.06)",
+    marginBottom: space.lg,
+  },
+  importBtnText: { color: colors.primary, fontSize: 13, fontWeight: "700" },
   fieldLabel: { color: colors.textSecondary, fontSize: 12, marginBottom: 6, marginTop: 8 },
   input: {
     backgroundColor: colors.inputBg,

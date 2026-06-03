@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  Linking,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -19,6 +21,7 @@ import { colors, radius, space } from "@/src/lib/theme";
 type Item = {
   client_id: string | null;
   client_name: string;
+  telefone?: string;
   cheques_qtd: number;
   cheques_valor: number;
   emp_qtd: number;
@@ -51,6 +54,29 @@ export default function Devedores() {
       load();
     }, [load]),
   );
+
+  const cobrarWhatsapp = async (it: Item) => {
+    const tel = (it.telefone || "").replace(/\D/g, "");
+    if (!tel) {
+      Alert.alert(
+        "Sem telefone",
+        "Esse cliente não tem telefone cadastrado. Adicione na aba Clientes.",
+      );
+      return;
+    }
+    const full = tel.length <= 11 ? `55${tel}` : tel;
+    const msg = encodeURIComponent(
+      `Olá ${it.client_name}, passando para lembrar do saldo em aberto de ${formatBRL(it.total)} (${it.cheques_qtd} cheque(s) + ${it.emp_qtd} empréstimo(s)). Podemos combinar o pagamento? Obrigado!`,
+    );
+    const url = `https://wa.me/${full}?text=${msg}`;
+    try {
+      const ok = await Linking.canOpenURL(url);
+      if (!ok) throw new Error("WhatsApp não instalado");
+      await Linking.openURL(url);
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Não foi possível abrir o WhatsApp.");
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -139,6 +165,15 @@ export default function Devedores() {
                   <Text style={styles.breakdownValue}>{formatBRL(item.emp_valor)}</Text>
                 </View>
               </View>
+
+              <TouchableOpacity
+                style={styles.whatsBtn}
+                onPress={() => cobrarWhatsapp(item)}
+                testID={`whats-${item.client_id ?? item.client_name}`}
+              >
+                <Ionicons name="logo-whatsapp" size={16} color="#0a0a0a" />
+                <Text style={styles.whatsBtnText}>Cobrar via WhatsApp</Text>
+              </TouchableOpacity>
             </View>
           )}
         />
@@ -171,7 +206,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   summaryLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
-  summaryValue: { color: colors.warning, fontFamily: "monospace", fontSize: 22, fontWeight: "700", marginTop: 4 },
+  summaryValue: { color: colors.warning, fontFamily: "monospace", fontSize: 18, fontWeight: "700", marginTop: 4 },
   qtdChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -225,7 +260,18 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
-  breakdownValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 12, fontWeight: "700" },
+  breakdownValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 11, fontWeight: "700" },
+  whatsBtn: {
+    marginTop: space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: "#25D366",
+  },
+  whatsBtnText: { color: "#0a0a0a", fontSize: 13, fontWeight: "700" },
   empty: { alignItems: "center", marginTop: 80, gap: 8 },
   emptyText: { color: colors.textPrimary, fontSize: 15, fontWeight: "700", marginTop: 8 },
   emptyHint: { color: colors.textTertiary, fontSize: 12 },
