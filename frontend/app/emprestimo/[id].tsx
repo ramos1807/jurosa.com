@@ -242,7 +242,7 @@ const styles = StyleSheet.create({
   heroEyebrow: { color: colors.textTertiary, fontSize: 11, letterSpacing: 1.5, fontWeight: "700" },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.sm },
   badgeText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
-  heroValue: { fontFamily: "monospace", fontSize: 30, fontWeight: "700", marginTop: 8 },
+  heroValue: { fontFamily: "monospace", fontSize: 22, fontWeight: "700", marginTop: 8 },
   heroRow: {
     flexDirection: "row",
     justifyContent: "space-between",

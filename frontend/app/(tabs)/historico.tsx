@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   colValue: {
     color: colors.textPrimary,
     fontFamily: "monospace",
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: "700",
     marginTop: 2,
   },

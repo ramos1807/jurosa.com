@@ -477,7 +477,7 @@ const styles = StyleSheet.create({
   summaryCell: { flex: 1 },
   summaryDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: space.md },
   summaryLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
-  summaryValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 16, fontWeight: "700", marginTop: 4 },
+  summaryValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 4 },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -491,7 +491,7 @@ const styles = StyleSheet.create({
   cardRow: { flexDirection: "row", gap: space.sm },
   cardCol: { flex: 1 },
   colLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
-  colValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 13, fontWeight: "700", marginTop: 2 },
+  colValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 11, fontWeight: "700", marginTop: 2 },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.sm, borderWidth: 1 },
   badgeText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
   badgeWarn: { backgroundColor: "rgba(245,158,11,0.12)", borderColor: "rgba(245,158,11,0.25)" },
@@ -573,7 +573,7 @@ const styles = StyleSheet.create({
   resumeLabel: { color: colors.textSecondary, fontSize: 13, flex: 1 },
   resumeValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
   resumeDivider: { height: 1, backgroundColor: colors.border, marginVertical: space.sm },
-  resumeBigValue: { color: colors.primary, fontFamily: "monospace", fontSize: 28, fontWeight: "700", marginTop: 6 },
+  resumeBigValue: { color: colors.primary, fontFamily: "monospace", fontSize: 22, fontWeight: "700", marginTop: 6 },
   resumeMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 6 },
   footer: {
     position: "absolute",
