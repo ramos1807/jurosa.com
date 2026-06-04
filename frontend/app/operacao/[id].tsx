@@ -279,9 +279,18 @@ export default function OperacaoDetalhe() {
           <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Recibo</Text>
-        <TouchableOpacity onPress={onShareGeneric} style={styles.iconBtn} testID="btn-share">
-          <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row" }}>
+          <TouchableOpacity
+            onPress={() => router.push(`/operacao/editar/${op.id}`)}
+            style={styles.iconBtn}
+            testID="btn-edit"
+          >
+            <Ionicons name="create-outline" size={20} color={colors.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={onShareGeneric} style={styles.iconBtn} testID="btn-share">
+            <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}>

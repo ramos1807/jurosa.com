@@ -405,6 +405,81 @@ async def list_operations():
     return [Operacao(**r) for r in rows]
 
 
+@protected_router.patch("/operations/{op_id}", response_model=Operacao)
+async def update_operation(op_id: str, payload: OperacaoCreate):
+    """Edita operação inteira: cliente, taxa, despesa, observações, cheques (add/remove/editar).
+    Preserva o estado de 'recebido' dos cheques quando possível (match por número+banco+valor)."""
+    current = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(404, "Operação não encontrada")
+
+    base = _parse_date(payload.data_operacao) if payload.data_operacao else _parse_date(current.get("data_operacao") or datetime.now(timezone.utc).date().isoformat())
+
+    # Build index de cheques recebidos existentes (preservar estado)
+    received_state = {}
+    for old in current.get("cheques", []):
+        if old.get("recebido"):
+            key = (str(old.get("numero", "")), str(old.get("banco", "")), float(old.get("valor", 0)))
+            received_state[key] = {
+                "recebido": True,
+                "data_recebimento": old.get("data_recebimento"),
+                "juros_pago": old.get("juros_pago", 0),
+                "data_juros_inicio": old.get("data_juros_inicio"),
+            }
+
+    enriched: List[Cheque] = []
+    total_bruto = 0.0
+    total_juros = 0.0
+    total_dias_valor = 0.0
+    for ch in payload.cheques:
+        venc = _parse_date(ch.vencimento)
+        dias = max(0, (venc - base).days)
+        juros = calcular_juros(ch.valor, dias, payload.taxa, payload.tipo_juros, payload.periodo_taxa)
+        liquido = round(ch.valor - juros, 2)
+
+        new_cheque = Cheque(
+            numero=ch.numero or "",
+            banco=ch.banco or "",
+            observacao=ch.observacao or "",
+            valor=ch.valor,
+            vencimento=ch.vencimento,
+            dias=dias,
+            juros=juros,
+            liquido=liquido,
+        )
+        # Preserva recebido se bateu
+        key = (str(ch.numero or ""), str(ch.banco or ""), float(ch.valor))
+        if key in received_state:
+            data = received_state.pop(key)
+            new_cheque = new_cheque.copy(update=data)
+        enriched.append(new_cheque)
+        total_bruto += ch.valor
+        total_juros += juros
+        total_dias_valor += ch.valor * dias
+
+    total_liquido = round(total_bruto - total_juros, 2)
+    dias_medio = round(total_dias_valor / total_bruto, 1) if total_bruto > 0 else 0.0
+
+    updates = {
+        "client_id": payload.client_id,
+        "client_name": payload.client_name or "",
+        "cheques": [c.dict() for c in enriched],
+        "tipo_juros": payload.tipo_juros,
+        "taxa": payload.taxa,
+        "periodo_taxa": payload.periodo_taxa,
+        "data_operacao": base.isoformat(),
+        "despesa": round(payload.despesa or 0.0, 2),
+        "observacoes": payload.observacoes or "",
+        "total_bruto": round(total_bruto, 2),
+        "total_juros": round(total_juros, 2),
+        "total_liquido": total_liquido,
+        "dias_medio": dias_medio,
+    }
+    await db.operations.update_one({"id": op_id}, {"$set": updates})
+    fresh = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    return Operacao(**fresh)
+
+
 @protected_router.get("/operations/{op_id}", response_model=Operacao)
 async def get_operation(op_id: str):
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})

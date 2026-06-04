@@ -170,6 +170,25 @@ export const api = {
     }).then(handle),
   deleteOperation: (id: string) =>
     afetch(url(`/operations/${id}`), { method: "DELETE" }).then(handle),
+  updateOperation: (
+    id: string,
+    body: {
+      client_id?: string | null;
+      client_name?: string;
+      cheques: Cheque[];
+      tipo_juros: "simples" | "composto";
+      taxa: number;
+      periodo_taxa: "mensal" | "diaria";
+      data_operacao?: string;
+      despesa?: number;
+      observacoes?: string;
+    },
+  ): Promise<Operacao> =>
+    afetch(url(`/operations/${id}`), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(handle),
   receberCheque: (opId: string, idx: number): Promise<Operacao> =>
     afetch(url(`/operations/${opId}/cheques/${idx}/receber`), { method: "POST" }).then(handle),
   devolverCheque: (opId: string, idx: number): Promise<Operacao> =>
