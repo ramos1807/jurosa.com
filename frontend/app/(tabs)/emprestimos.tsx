@@ -182,6 +182,30 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
     api.listClients().then(setClientes).catch(() => {});
   }, []);
 
+  // Normaliza string: remove acentos + lowercase + trim
+  const normalize = (s: string) =>
+    (s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+
+  // Filtro em tempo real (igual ao da troca de cheques)
+  const clientesFiltrados = useMemo(() => {
+    const q = normalize(clientName);
+    if (!q) return clientes;
+    return clientes.filter((c) => {
+      const nome = normalize(c.nome);
+      const cpf = (c.cpf || "").replace(/\D/g, "");
+      const tel = (c.telefone || "").replace(/\D/g, "");
+      const qDigits = q.replace(/\D/g, "");
+      return (
+        nome.includes(q) ||
+        (qDigits && (cpf.includes(qDigits) || tel.includes(qDigits)))
+      );
+    });
+  }, [clientName, clientes]);
+
   const valor = useMemo(() => parseBRL(valorText), [valorText]);
   const taxa = useMemo(() => {
     const n = parseFloat(taxaText.replace(",", "."));
@@ -282,10 +306,10 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
         contentContainerStyle={{ padding: space.lg, paddingBottom: 140 }}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Cliente */}
+        {/* Cliente com autocomplete + filtro em tempo real */}
         <View style={styles.card}>
           <Text style={styles.section}>CLIENTE</Text>
-          <TouchableOpacity style={styles.clientRow} onPress={() => setShowPicker((v) => !v)}>
+          <View style={styles.clientRow}>
             <Ionicons name="person-circle-outline" size={22} color={colors.textSecondary} />
             <TextInput
               style={styles.clientInput}
@@ -293,28 +317,63 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
               onChangeText={(t) => {
                 setClientName(t);
                 setClientId(null);
+                setShowPicker(true);
               }}
-              placeholder="Nome do cliente"
+              onFocus={() => setShowPicker(true)}
+              placeholder="Digite o nome do cliente..."
               placeholderTextColor={colors.textTertiary}
+              autoCorrect={false}
+              autoCapitalize="words"
               testID="emp-cliente"
             />
-            <Ionicons name={showPicker ? "chevron-up" : "chevron-down"} size={18} color={colors.textTertiary} />
-          </TouchableOpacity>
-          {showPicker && clientes.length > 0 && (
+            <TouchableOpacity
+              onPress={() => setShowPicker((v) => !v)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name={showPicker ? "chevron-up" : "chevron-down"} size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
+          {showPicker && (
             <View style={styles.clientList}>
-              {clientes.map((c) => (
-                <TouchableOpacity
-                  key={c.id}
-                  style={styles.clientItem}
-                  onPress={() => {
-                    setClientName(c.nome);
-                    setClientId(c.id);
-                    setShowPicker(false);
-                  }}
-                >
-                  <Text style={styles.clientName}>{c.nome}</Text>
-                </TouchableOpacity>
-              ))}
+              {clientesFiltrados.length === 0 ? (
+                <Text style={styles.clientEmpty}>
+                  Nenhum cliente encontrado com "{clientName}". Continue digitando para cadastrar um novo.
+                </Text>
+              ) : (
+                <>
+                  <Text style={styles.clientCount}>
+                    {clientesFiltrados.length} cliente(s)
+                    {clientName.trim() ? ` · filtro: "${clientName}"` : ""}
+                  </Text>
+                  {clientesFiltrados.slice(0, 8).map((c) => (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={styles.clientItem}
+                      onPress={() => {
+                        setClientName(c.nome);
+                        setClientId(c.id);
+                        setShowPicker(false);
+                      }}
+                      testID={`emp-pick-${c.id}`}
+                    >
+                      <View style={styles.clientItemAvatar}>
+                        <Text style={styles.clientItemAvatarText}>
+                          {(c.nome || "?").charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.clientName}>{c.nome}</Text>
+                        {(c.cpf || c.telefone) && (
+                          <Text style={styles.clientCpf}>
+                            {[c.cpf, c.telefone].filter(Boolean).join(" · ")}
+                          </Text>
+                        )}
+                      </View>
+                      <Ionicons name="checkmark-circle-outline" size={18} color={colors.textTertiary} />
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
             </View>
           )}
         </View>
@@ -584,8 +643,44 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxHeight: 200,
   },
-  clientItem: { paddingVertical: 12, paddingHorizontal: 14, borderBottomColor: colors.border, borderBottomWidth: 1 },
+  clientItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+  },
+  clientItemAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(16,185,129,0.12)",
+    borderColor: "rgba(16,185,129,0.25)",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  clientItemAvatarText: { color: colors.primary, fontSize: 12, fontWeight: "700" },
   clientName: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
+  clientCpf: { color: colors.textTertiary, fontSize: 11, marginTop: 2 },
+  clientEmpty: {
+    color: colors.textTertiary,
+    fontSize: 12,
+    padding: 12,
+    fontStyle: "italic",
+  },
+  clientCount: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 4,
+    textTransform: "uppercase",
+  },
   segmented: {
     flexDirection: "row",
     backgroundColor: colors.inputBg,
