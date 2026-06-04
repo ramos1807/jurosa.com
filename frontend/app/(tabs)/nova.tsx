@@ -16,6 +16,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 
 import { api, Cheque, Client } from "@/src/lib/api";
 import {
@@ -95,8 +97,10 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
   const [dataOperacaoText, setDataOperacaoText] = useState(isoToBrDate(todayISO()));
   const [despesaText, setDespesaText] = useState("");
   const [observacoes, setObservacoes] = useState("");
+  const [obsCliente, setObsCliente] = useState("");
   const [clienteNome, setClienteNome] = useState("");
   const [clienteId, setClienteId] = useState<string | null>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const [cheques, setCheques] = useState<ChequeDraft[]>([emptyCheque()]);
 
@@ -260,9 +264,112 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
         `Cheque ${i + 1}: ${formatBRL(c.valor)} → Juros: ${formatBRL(c.juros || 0)} → Prazo: ${c.dias || 0} dias → Líquido: ${formatBRL(c.liquido || 0)}`,
       );
     });
+    if (obsCliente.trim()) {
+      lines.push("");
+      lines.push(`Observação: ${obsCliente.trim()}`);
+    }
     lines.push("");
     lines.push("Você aprova esta proposta?");
     return lines.join("\n");
+  };
+
+  const buildPropostaHTML = (): string => {
+    if (!preview) return "";
+    const linhasCheques = preview.cheques
+      .map(
+        (c, i) =>
+          `<tr>
+            <td>${i + 1}</td>
+            <td>${formatBRL(c.valor)}</td>
+            <td>${formatBRL(c.juros || 0)}</td>
+            <td>${c.dias || 0} dias</td>
+            <td>${isoToBrDate(c.vencimento)}</td>
+            <td><strong>${formatBRL(c.liquido || 0)}</strong></td>
+          </tr>`,
+      )
+      .join("");
+    const liquidoFinal = Math.max(0, preview.total_liquido - despesaNum);
+    const obsBlock = obsCliente.trim()
+      ? `<div class="obs"><b>Observação:</b> ${obsCliente
+          .trim()
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")}</div>`
+      : "";
+    return `
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8" /><title>Proposta CredFácil</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
+  .brand { text-align: center; margin-bottom: 4px; }
+  .brand h1 { color: #10B981; margin: 0; font-size: 28px; }
+  .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
+  .pill { display:inline-block; background:#FEF3C7; color:#92400E; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:0.5px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 18px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 14px 0; }
+  .grid div { font-size: 14px; }
+  .grid b { color: #0f172a; }
+  .grid .v { color: #475569; }
+  .total { background: #ECFDF5; border: 1px solid #10B981; border-radius: 10px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .total .lbl { color: #064E3B; font-weight: 600; }
+  .total .val { color: #047857; font-size: 22px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  h2 { font-size: 14px; letter-spacing: 1px; color: #334155; margin: 8px 0; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e2e8f0; }
+  th { background: #F1F5F9; color: #334155; font-size: 11px; text-transform: uppercase; }
+  td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .obs { background: #F8FAFC; border-left: 3px solid #10B981; padding: 10px 14px; font-size: 13px; color: #334155; margin: 16px 0; border-radius: 4px; }
+  .approval { margin-top: 28px; padding: 16px; border: 2px dashed #10B981; border-radius: 10px; text-align: center; color: #047857; font-weight: 600; }
+</style></head><body>
+  <div class="brand">
+    <h1>CredFácil</h1>
+    <p>Proposta de Troca de Cheques <span class="pill">AGUARDANDO APROVAÇÃO</span></p>
+  </div>
+  <div class="grid">
+    <div><b>Cliente</b><br/><span class="v">${clienteNome || "—"}</span></div>
+    <div><b>Data da operação</b><br/><span class="v">${dataOperacaoText || isoToBrDate(todayISO())}</span></div>
+    <div><b>Quantidade de cheques</b><br/><span class="v">${preview.cheques.length}</span></div>
+    <div><b>Taxa aplicada</b><br/><span class="v">${taxaNum.toFixed(2).replace(".", ",")}% ${periodoTaxa === "mensal" ? "ao mês" : "ao dia"} (${tipoJuros})</span></div>
+    <div><b>Valor total dos cheques</b><br/><span class="v">${formatBRL(preview.total_bruto)}</span></div>
+    <div><b>Juros / Desconto</b><br/><span class="v">${formatBRL(preview.total_juros)}</span></div>
+    ${despesaNum > 0 ? `<div><b>Despesa</b><br/><span class="v">${formatBRL(despesaNum)}</span></div><div></div>` : ""}
+  </div>
+  <div class="total">
+    <span class="lbl">Valor líquido a receber</span>
+    <span class="val">${formatBRL(liquidoFinal)}</span>
+  </div>
+  <h2>Detalhamento dos cheques</h2>
+  <table>
+    <thead><tr><th>#</th><th>Valor</th><th>Juros</th><th>Prazo</th><th>Vencimento</th><th>Líquido</th></tr></thead>
+    <tbody>${linhasCheques}</tbody>
+  </table>
+  ${obsBlock}
+  <div class="approval">Você aprova esta proposta?</div>
+</body></html>`;
+  };
+
+  const gerarPropostaPDF = async () => {
+    if (!preview) {
+      Alert.alert("Atenção", "Preencha os cheques e a taxa para calcular antes de gerar PDF.");
+      return;
+    }
+    setGeneratingPdf(true);
+    try {
+      const { uri } = await Print.printToFileAsync({ html: buildPropostaHTML() });
+      if (Platform.OS === "web") return;
+      const can = await Sharing.isAvailableAsync();
+      if (can) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          dialogTitle: "Compartilhar Proposta",
+          UTI: "com.adobe.pdf",
+        });
+      } else {
+        Alert.alert("PDF salvo", uri);
+      }
+    } catch (e: any) {
+      Alert.alert("Erro ao gerar PDF", e?.message ?? "Falha");
+    } finally {
+      setGeneratingPdf(false);
+    }
   };
 
   const enviarPropostaWhatsApp = async () => {
@@ -548,14 +655,29 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
             </View>
           )}
 
-          {/* Observações */}
+          {/* Observação para o cliente (vai na proposta WhatsApp/PDF) */}
           <View style={styles.card}>
-            <Text style={styles.section}>OBSERVAÇÕES</Text>
+            <Text style={styles.section}>OBSERVAÇÃO PARA O CLIENTE</Text>
+            <Text style={styles.miniLabel}>Aparece na proposta WhatsApp e no PDF</Text>
+            <TextInput
+              style={[styles.input, { minHeight: 60, textAlignVertical: "top", marginTop: 6 }]}
+              value={obsCliente}
+              onChangeText={setObsCliente}
+              placeholder="ex: Pagamento via PIX, retirada na sexta..."
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              testID="input-obs-cliente"
+            />
+          </View>
+
+          {/* Observações internas */}
+          <View style={styles.card}>
+            <Text style={styles.section}>OBSERVAÇÕES INTERNAS</Text>
             <TextInput
               style={[styles.input, { minHeight: 60, textAlignVertical: "top" }]}
               value={observacoes}
               onChangeText={setObservacoes}
-              placeholder="Notas internas (opcional)"
+              placeholder="Notas internas (não aparecem para o cliente)"
               placeholderTextColor={colors.textTertiary}
               multiline
               testID="input-observacoes"
@@ -577,15 +699,33 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
             {calculating && <ActivityIndicator size="small" color={colors.primary} />}
           </View>
 
-          <TouchableOpacity
-            style={[styles.whatsBtn, !preview && { opacity: 0.5 }]}
-            disabled={!preview}
-            onPress={enviarPropostaWhatsApp}
-            testID="btn-enviar-proposta"
-          >
-            <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
-            <Text style={styles.whatsBtnText}>Enviar proposta ao cliente</Text>
-          </TouchableOpacity>
+          <View style={styles.actionRowFooter}>
+            <TouchableOpacity
+              style={[styles.whatsBtn, !preview && { opacity: 0.5 }, { flex: 1 }]}
+              disabled={!preview}
+              onPress={enviarPropostaWhatsApp}
+              testID="btn-enviar-proposta"
+            >
+              <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
+              <Text style={styles.whatsBtnText}>WhatsApp</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.pdfBtn, (!preview || generatingPdf) && { opacity: 0.5 }]}
+              disabled={!preview || generatingPdf}
+              onPress={gerarPropostaPDF}
+              testID="btn-gerar-pdf"
+            >
+              {generatingPdf ? (
+                <ActivityIndicator color={colors.textPrimary} size="small" />
+              ) : (
+                <>
+                  <Ionicons name="document-text-outline" size={18} color={colors.textPrimary} />
+                  <Text style={styles.pdfBtnText}>PDF</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
 
           <TouchableOpacity
             style={[styles.saveBtn, (saving || !preview) && { opacity: 0.5 }]}
@@ -835,7 +975,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    marginBottom: 8,
   },
   whatsBtnText: { color: "#0a0a0a", fontSize: 14, fontWeight: "700" },
+  pdfBtn: {
+    backgroundColor: colors.surfaceElevated,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  pdfBtnText: { color: colors.textPrimary, fontSize: 14, fontWeight: "700" },
+  actionRowFooter: { flexDirection: "row", gap: 8, marginBottom: 8 },
 });
