@@ -10,6 +10,8 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Linking,
+  Share,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -233,6 +235,63 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
   const totalSemJuros = preview?.total_bruto ?? 0;
   const totalJuros = preview?.total_juros ?? 0;
   const totalLiquido = preview?.total_liquido ?? 0;
+
+  const buildPropostaTexto = (): string => {
+    if (!preview) return "";
+    const lines: string[] = [];
+    lines.push("*CredFácil — Proposta de Troca de Cheques*");
+    lines.push("");
+    if (clienteNome) lines.push(`Cliente: ${clienteNome}`);
+    lines.push(`Data da operação: ${dataOperacaoText || isoToBrDate(todayISO())}`);
+    lines.push(`Quantidade de cheques: ${preview.cheques.length}`);
+    lines.push(`Valor total dos cheques: ${formatBRL(preview.total_bruto)}`);
+    lines.push(
+      `Taxa aplicada: ${taxaNum.toFixed(2).replace(".", ",")}% ${periodoTaxa === "mensal" ? "ao mês" : "ao dia"} (${tipoJuros === "simples" ? "juros simples" : "juros compostos"})`,
+    );
+    lines.push(`Juros/Desconto: ${formatBRL(preview.total_juros)}`);
+    if (despesaNum > 0) lines.push(`Despesa: ${formatBRL(despesaNum)}`);
+    lines.push(
+      `*Valor líquido a receber: ${formatBRL(Math.max(0, preview.total_liquido - despesaNum))}*`,
+    );
+    lines.push("");
+    lines.push("Detalhamento dos cheques:");
+    preview.cheques.forEach((c, i) => {
+      lines.push(
+        `Cheque ${i + 1}: ${formatBRL(c.valor)} → Juros: ${formatBRL(c.juros || 0)} → Prazo: ${c.dias || 0} dias → Líquido: ${formatBRL(c.liquido || 0)}`,
+      );
+    });
+    lines.push("");
+    lines.push("Você aprova esta proposta?");
+    return lines.join("\n");
+  };
+
+  const enviarPropostaWhatsApp = async () => {
+    if (!preview) {
+      Alert.alert("Atenção", "Preencha os cheques e a taxa para calcular antes de enviar.");
+      return;
+    }
+    const text = buildPropostaTexto();
+    let tel = "";
+    if (clienteId) {
+      const cli = clientes.find((c) => c.id === clienteId);
+      tel = (cli?.telefone || "").replace(/\D/g, "");
+    }
+    const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
+    const url = full
+      ? `https://wa.me/${full}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    try {
+      const ok = await Linking.canOpenURL(url);
+      if (!ok) throw new Error("WhatsApp não instalado");
+      await Linking.openURL(url);
+    } catch {
+      try {
+        await Share.share({ message: text });
+      } catch (e: any) {
+        Alert.alert("Erro", e?.message ?? "Não foi possível compartilhar.");
+      }
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -517,6 +576,17 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
             </View>
             {calculating && <ActivityIndicator size="small" color={colors.primary} />}
           </View>
+
+          <TouchableOpacity
+            style={[styles.whatsBtn, !preview && { opacity: 0.5 }]}
+            disabled={!preview}
+            onPress={enviarPropostaWhatsApp}
+            testID="btn-enviar-proposta"
+          >
+            <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
+            <Text style={styles.whatsBtnText}>Enviar proposta ao cliente</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={[styles.saveBtn, (saving || !preview) && { opacity: 0.5 }]}
             disabled={saving || !preview}
@@ -528,7 +598,7 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
             ) : (
               <>
                 <Ionicons name="checkmark-circle" size={20} color="#0a0a0a" />
-                <Text style={styles.saveBtnText}>Salvar Operação</Text>
+                <Text style={styles.saveBtnText}>Finalizar Operação</Text>
               </>
             )}
           </TouchableOpacity>
@@ -757,4 +827,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   saveBtnText: { color: "#0a0a0a", fontSize: 15, fontWeight: "700", letterSpacing: 0.3 },
+  whatsBtn: {
+    backgroundColor: "#25D366",
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 8,
+  },
+  whatsBtnText: { color: "#0a0a0a", fontSize: 14, fontWeight: "700" },
 });
