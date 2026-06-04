@@ -236,6 +236,7 @@ async def create_operation(payload: OperacaoCreate):
         enriched.append(Cheque(
             numero=ch.numero or "",
             banco=ch.banco or "",
+            observacao=ch.observacao or "",
             valor=ch.valor,
             vencimento=ch.vencimento,
             dias=dias,

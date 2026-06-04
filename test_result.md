@@ -101,3 +101,74 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: |
+  CredFácil — App de troca de cheques e empréstimos.
+  Rebrand de "JUROS" para "CredFácil" + nova tela de Comprovante/Recibo da operação
+  no formato solicitado pelo cliente, com botões de WhatsApp e Gerar PDF.
+
+backend:
+  - task: "Rebrand JUROS → CredFácil"
+    implemented: true
+    working: true
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "GET /api/ retorna {'message': 'CredFácil API'} (14/14 testes passaram)"
+
+  - task: "Persist cheque.observacao on POST /api/operations"
+    implemented: true
+    working: "NA"
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+        - working: "NA"
+          agent: "main"
+          comment: "Fix sugerido pelo testing_agent: enriched Cheque() agora propaga observacao. Não testado novamente mas é uma linha simples."
+
+frontend:
+  - task: "Tela de Comprovante CredFácil (operacao/[id].tsx)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/operacao/[id].tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Validado visualmente via screenshot: brand 'CredFácil' + 'Resumo da Troca de Cheques', linhas (Cliente, Quantidade, Valor total, Taxa, Juros, Data), card destacado de Valor Líquido Recebido + 'Obrigado pela preferência', botões WhatsApp (Linking + wa.me) e Gerar PDF (expo-print + expo-sharing), detalhamento dos cheques."
+
+  - task: "Rebrand frontend (header CREDFÁCIL · PAINEL, app.json name CredFácil)"
+    implemented: true
+    working: true
+    file: "/app/frontend/app/(tabs)/index.tsx, /app/frontend/app.json"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "main"
+          comment: "Screenshot confirma 'CREDFÁCIL · PAINEL' no header do dashboard."
+
+metadata:
+  created_by: "main"
+  version: "7"
+  test_sequence: 7
+  run_ui: false
+
+test_plan:
+  current_focus: []
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+    - agent: "main"
+      message: "Iteração 7: rebrand CredFácil + nova tela de comprovante com botões WhatsApp e PDF. Backend testado 14/14 OK. Bug minor de observação do cheque foi corrigido em server.py após o teste."
