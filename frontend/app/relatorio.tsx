@@ -90,7 +90,8 @@ export default function Relatorio() {
             <Row label="Juros do mês" value={formatBRL(stats?.mes_juros ?? 0)} accent />
             <Row label="Juros recebidos (total)" value={formatBRL(stats?.juros_total ?? 0)} accent />
             <Row label="Despesas (operações)" value={formatBRL(stats?.despesas_total ?? 0)} danger />
-            <Row label="Despesas (movimentações)" value={formatBRL(stats?.mov_despesa ?? 0)} danger />
+            <Row label="Despesas pagas" value={formatBRL(stats?.mov_despesa ?? 0)} danger />
+            <Row label="Despesas a pagar" value={formatBRL(stats?.mov_despesa_a_pagar ?? 0)} warning />
             <Row label="Retiradas" value={formatBRL(stats?.mov_retirada ?? 0)} danger />
             <Row label="Aportes" value={formatBRL(stats?.mov_aporte ?? 0)} accent />
           </View>

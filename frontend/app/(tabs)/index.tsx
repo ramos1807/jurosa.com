@@ -169,6 +169,24 @@ export default function Dashboard() {
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
 
+          {/* Despesas (cadastro com vencimento e botão pago) */}
+          <TouchableOpacity
+            style={[s.devCard, { borderColor: "rgba(245,158,11,0.3)" }]}
+            onPress={() => router.push("/despesas")}
+            testID="dash-despesas-card"
+            activeOpacity={0.8}
+          >
+            <View style={[s.devIcon, { backgroundColor: "rgba(245,158,11,0.12)" }]}>
+              <Ionicons name="receipt" size={18} color={colors.warning} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.eyebrowSmall}>DESPESAS</Text>
+              <Text style={[s.devValue, { color: colors.warning }]}>Gerenciar contas</Text>
+              <Text style={s.hint}>Cadastrar com vencimento · marcar como pago</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          </TouchableOpacity>
+
           {/* Relatório */}
           <TouchableOpacity
             style={[s.devCard, { borderColor: "rgba(16,185,129,0.25)" }]}

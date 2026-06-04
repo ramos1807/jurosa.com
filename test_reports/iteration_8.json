@@ -1,0 +1,29 @@
+{
+  "summary": "Tested new despesas (expenses) backend endpoints in CredFácil. All 11 pytest tests passed (100% success). Verified: (1) Movimento model exposes vencimento, pago, data_pagamento; (2) POST /api/movimentos with pago=False does NOT subtract from saldo_disponivel and contributes to mov_despesa_a_pagar; (3) POST /api/movimentos with pago=True (default) reduces saldo_disponivel and contributes to mov_despesa; (4) POST /api/movimentos/{mid}/pagar correctly transitions pending→paid (sets pago=true, data_pagamento=today, data=today, moves value from mov_despesa_a_pagar→mov_despesa, reduces saldo by exact amount); (5) POST /api/movimentos/{mid}/desfazer-pagamento fully reverts (pago=false, data_pagamento=null, moves back from mov_despesa→mov_despesa_a_pagar, restores saldo); (6) GET /api/dashboard returns the new mov_despesa_a_pagar field alongside mov_despesa; (7) 404 returned for unknown ids on both pagar/desfazer; (8) Regression: aporte/retirada still update mov_aporte/mov_retirada and saldo_disponivel correctly, and list_movimentos returns all created records. Frontend testing skipped per request.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration8_despesas.py",
+    "/app/test_reports/pytest/pytest_iter8.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: in /pagar handler, 'data' is overwritten to today even if the original despesa already had a custom data set previously — confirmed intentional by spec ('sets data_pagamento and data to today'), but note that historical 'data' is lost on payment. Consider preserving original 'data' if business needs trail of when it was registered (currently created_at still records that).",
+    "Minor: desfazer-pagamento does NOT restore 'data' field to a pre-payment value (e.g., vencimento or original data). After undo, 'data' remains set to the day pagar was called. Not a bug per current spec, but worth noting for UX consistency."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "not tested (skipped per request)"},
+  "seed_data_creation": "Test movimentos created during the run are auto-cleaned by module-scoped teardown via DELETE /api/movimentos/{id}. No persistent test data left behind.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Despesas-a-pagar flow is fully validated server-side. Test file: /app/backend/tests/test_iteration8_despesas.py uses delta-based assertions (before/after dashboard snapshots) so it's safe to re-run on a non-empty DB. Frontend despesas screen was visually validated by main agent — only backend verified here.",
+  "rca_of_issue": "N/A — no bugs found. New endpoints behave per spec."
+}

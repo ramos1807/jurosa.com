@@ -687,6 +687,9 @@ class Movimento(BaseModel):
     valor: float
     descricao: Optional[str] = ""
     data: str = Field(default_factory=lambda: datetime.now(timezone.utc).date().isoformat())
+    vencimento: Optional[str] = None  # despesa pode ter vencimento futuro
+    pago: bool = True  # despesa pode ser cadastrada como "a pagar"
+    data_pagamento: Optional[str] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -695,18 +698,51 @@ class MovimentoCreate(BaseModel):
     valor: float
     descricao: Optional[str] = ""
     data: Optional[str] = None
+    vencimento: Optional[str] = None
+    pago: Optional[bool] = True
 
 
 @api_router.post("/movimentos", response_model=Movimento)
 async def create_movimento(payload: MovimentoCreate):
+    pago = payload.pago if payload.pago is not None else True
     m = Movimento(
         tipo=payload.tipo,
         valor=round(payload.valor, 2),
         descricao=payload.descricao or "",
         data=payload.data or datetime.now(timezone.utc).date().isoformat(),
+        vencimento=payload.vencimento,
+        pago=pago,
+        data_pagamento=(payload.data or datetime.now(timezone.utc).date().isoformat()) if pago else None,
     )
     await db.movimentos.insert_one(m.dict())
     return m
+
+
+@api_router.post("/movimentos/{mid}/pagar", response_model=Movimento)
+async def pagar_movimento(mid: str):
+    row = await db.movimentos.find_one({"id": mid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Movimento não encontrado")
+    today = datetime.now(timezone.utc).date().isoformat()
+    await db.movimentos.update_one(
+        {"id": mid},
+        {"$set": {"pago": True, "data_pagamento": today, "data": today}},
+    )
+    row.update({"pago": True, "data_pagamento": today, "data": today})
+    return Movimento(**row)
+
+
+@api_router.post("/movimentos/{mid}/desfazer-pagamento", response_model=Movimento)
+async def desfazer_pagamento(mid: str):
+    row = await db.movimentos.find_one({"id": mid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Movimento não encontrado")
+    await db.movimentos.update_one(
+        {"id": mid},
+        {"$set": {"pago": False, "data_pagamento": None}},
+    )
+    row.update({"pago": False, "data_pagamento": None})
+    return Movimento(**row)
 
 
 @api_router.get("/movimentos", response_model=List[Movimento])
@@ -861,7 +897,9 @@ async def dashboard():
     movs = await db.movimentos.find({}, {"_id": 0}).to_list(5000)
     mov_aporte = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "aporte")
     mov_retirada = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "retirada")
-    mov_despesa = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa")
+    # Despesas: só PAGAS afetam o saldo; despesas a pagar ficam apenas no relatório
+    mov_despesa = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and m.get("pago", True))
+    mov_despesa_a_pagar = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and not m.get("pago", True))
 
     # Valor emprestado bruto = face dos cheques abertos + principal dos empréstimos abertos
     valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
@@ -895,6 +933,7 @@ async def dashboard():
         "mov_aporte": round(mov_aporte, 2),
         "mov_retirada": round(mov_retirada, 2),
         "mov_despesa": round(mov_despesa, 2),
+        "mov_despesa_a_pagar": round(mov_despesa_a_pagar, 2),
         # cheques breakdown
         "cheques_operado": round(op_total_bruto, 2),
         "cheques_juros": round(op_total_juros, 2),
