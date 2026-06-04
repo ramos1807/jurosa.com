@@ -1,0 +1,29 @@
+{
+  "summary": "Re-ran iteration 9 multi-tenant + free-mode suite after the operations-collection-name fix. ALL 26/26 tests PASS (100%). The previously-failing TestCalcAndOperations::test_operation_tenant_isolation now passes: adriano can create an operation, see it in his list, and joao gets an empty list + 404 on direct GET (no cross-tenant leak). _TENANT set in server.py:143 now correctly contains 'operations' (English) matching db.operations; the duplicate _TenantCol/_resolve_and_set_user/_ensure_write block was removed; create_index now targets _raw_db.operations. Auth, tenant isolation for clients & operations, calc math, full cheque flow (receber/devolver/receber-juros), emprestimo roll-over without prazo_dias_extra, movimento despesa-a-pagar→pagar→desfazer with correct saldo deltas, dashboard 25+ keys, devedores/dividas/dividas-pagas, free-mode plan for owner (days_left=9999) and regular user, admin-only billing endpoint, and 401/404 regressions — all green.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration9_multitenant.py",
+    "/app/test_reports/pytest/pytest_iter10.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Bug fix verified clean: _TENANT name now aligned with actual Motor collection. Still recommend exposing a single TENANT_COLLECTIONS constant shared by _DBProxy and _create_indexes to prevent future name drift.",
+    "_TenantCol still does not wrap find_one_and_update / replace_one — if those Motor methods are added later, tenant isolation will silently break. Consider wrapping every method via __getattr__ that injects user_id."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (26/26)", "frontend": "not tested (backend-only smoke per request)"},
+  "seed_data_creation": "No persistent data created — all test fixtures clean up in finally blocks.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Multi-tenant + free-mode flows are fully green on backend. test_iteration9_multitenant.py is a reliable regression suite for clients/operations/emprestimos/movimentos/dashboard/billing. Test creds: adriano@credfacil.com / senha123 (owner), joao@teste.com / senha123 (regular). Next testing can move on to frontend Expo UI smoke if needed.",
+  "rca_of_issue": "Previous bug RCA was correct: _TENANT contained Portuguese 'operacoes' while server endpoints used English db.operations, so _TenantCol was never applied for operations. Main agent's fix (1) renamed to 'operations' in _TENANT, (2) updated create_index target, (3) removed the duplicate helper block, (4) deleted the 1 orphan operation without user_id. Verified by re-running the exact failing test plus the full suite — leak closed, no regressions."
+}

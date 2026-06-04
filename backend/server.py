@@ -140,7 +140,7 @@ _raw_db = db
 
 
 class _DBProxy:
-    _TENANT = {"clients", "operacoes", "emprestimos", "movimentos"}
+    _TENANT = {"clients", "operations", "emprestimos", "movimentos"}
 
     def __getattr__(self, name):
         # avoid infinite recursion on internal attrs
@@ -160,93 +160,6 @@ db = _DBProxy()  # type: ignore[assignment]
 # All endpoints below this point are tenant-aware: they require auth and
 # implicitly filter their queries by user_id via the proxy + ContextVar.
 protected_router = APIRouter(dependencies=[Depends(_resolve_and_set_user)])
-# Each request stores its authenticated user_id in a ContextVar so the DB
-# wrapper below can inject `user_id` into every query/insert transparently.
-from contextvars import ContextVar  # noqa: E402
-
-_current_uid: ContextVar[Optional[str]] = ContextVar("_current_uid", default=None)
-
-
-async def _resolve_and_set_user(user: dict = Depends(current_user)) -> dict:
-    _current_uid.set(user["user_id"])
-    return user
-
-
-def _uid(u: dict) -> str:
-    return u["user_id"]
-
-
-def _ensure_write(u: dict):
-    """Bloqueia ações de escrita quando o plano expirou (trial OU pago).
-    Modo "só leitura" — usuário pode visualizar tudo mas não pode criar/editar."""
-    if not can_user_write(u):
-        raise HTTPException(
-            status_code=402,
-            detail="Seu período de teste expirou. Renove o plano para continuar criando.",
-        )
-
-
-# ===== Tenant-aware DB wrapper =====
-# Wraps a Motor collection and injects {"user_id": _current_uid.get()} into
-# every read/update/delete filter, and into every inserted document.
-class _TenantCol:
-    def __init__(self, real):
-        self._real = real
-
-    def _inject(self, q):
-        uid = _current_uid.get()
-        if uid is None:
-            return q
-        if q is None:
-            return {"user_id": uid}
-        if isinstance(q, dict):
-            if "user_id" in q:
-                return q
-            return {**q, "user_id": uid}
-        return q
-
-    def find(self, q=None, *a, **kw):
-        return self._real.find(self._inject(q or {}), *a, **kw)
-
-    def aggregate(self, pipeline, *a, **kw):
-        uid = _current_uid.get()
-        if uid and isinstance(pipeline, list):
-            pipeline = [{"$match": {"user_id": uid}}, *pipeline]
-        return self._real.aggregate(pipeline, *a, **kw)
-
-    async def find_one(self, q=None, *a, **kw):
-        return await self._real.find_one(self._inject(q or {}), *a, **kw)
-
-    async def count_documents(self, q=None, *a, **kw):
-        return await self._real.count_documents(self._inject(q or {}), *a, **kw)
-
-    async def update_one(self, q, *a, **kw):
-        return await self._real.update_one(self._inject(q or {}), *a, **kw)
-
-    async def update_many(self, q, *a, **kw):
-        return await self._real.update_many(self._inject(q or {}), *a, **kw)
-
-    async def delete_one(self, q, *a, **kw):
-        return await self._real.delete_one(self._inject(q or {}), *a, **kw)
-
-    async def delete_many(self, q, *a, **kw):
-        return await self._real.delete_many(self._inject(q or {}), *a, **kw)
-
-    async def insert_one(self, doc, *a, **kw):
-        uid = _current_uid.get()
-        if uid and isinstance(doc, dict) and "user_id" not in doc:
-            doc = {**doc, "user_id": uid}
-        return await self._real.insert_one(doc, *a, **kw)
-
-    async def insert_many(self, docs, *a, **kw):
-        uid = _current_uid.get()
-        if uid:
-            docs = [
-                ({**d, "user_id": uid} if isinstance(d, dict) and "user_id" not in d else d)
-                for d in docs
-            ]
-        return await self._real.insert_many(docs, *a, **kw)
-
 
 # ---------- Models ----------
 class Client(BaseModel):
@@ -1286,7 +1199,7 @@ async def _create_indexes():
         await _raw_db.user_sessions.create_index("session_token", unique=True)
         await _raw_db.user_sessions.create_index("user_id")
         await _raw_db.clients.create_index("user_id")
-        await _raw_db.operacoes.create_index("user_id")
+        await _raw_db.operations.create_index("user_id")
         await _raw_db.emprestimos.create_index("user_id")
         await _raw_db.movimentos.create_index("user_id")
         await _raw_db.payments.create_index([("user_id", 1), ("created_at", -1)])
