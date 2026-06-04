@@ -4,6 +4,29 @@ const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 
 const url = (path: string) => `${BASE}/api${path}`;
 
+// Token storage: holds the current Bearer token (JWT or Google session_token).
+// AuthContext calls setAuthToken(token | null) on login/logout.
+let _authToken: string | null = null;
+export const setAuthToken = (token: string | null) => {
+  _authToken = token;
+};
+export const getAuthToken = () => _authToken;
+
+const authHeaders = (extra?: Record<string, string>): Record<string, string> => {
+  const h: Record<string, string> = { ...(extra || {}) };
+  if (_authToken) h["Authorization"] = `Bearer ${_authToken}`;
+  return h;
+};
+
+// Authenticated fetch — adds Bearer token + sane defaults.
+const afetch = (input: string, init?: RequestInit) => {
+  const headers: Record<string, string> = {
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (_authToken) headers["Authorization"] = `Bearer ${_authToken}`;
+  return fetch(input, { ...init, headers });
+};
+
 const handle = async (res: Response) => {
   if (!res.ok) {
     const text = await res.text();
@@ -108,27 +131,27 @@ export const api = {
     periodo_taxa: "mensal" | "diaria";
     data_operacao?: string;
   }) =>
-    fetch(url("/calc"), {
+    afetch(url("/calc"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(handle),
 
   // clients
-  listClients: (): Promise<Client[]> => fetch(url("/clients")).then(handle),
+  listClients: (): Promise<Client[]> => afetch(url("/clients")).then(handle),
   createClient: (body: { nome: string; cpf?: string; telefone?: string }) =>
-    fetch(url("/clients"), {
+    afetch(url("/clients"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(handle),
   deleteClient: (id: string) =>
-    fetch(url(`/clients/${id}`), { method: "DELETE" }).then(handle),
+    afetch(url(`/clients/${id}`), { method: "DELETE" }).then(handle),
 
   // operations (troca de cheques)
-  listOperations: (): Promise<Operacao[]> => fetch(url("/operations")).then(handle),
+  listOperations: (): Promise<Operacao[]> => afetch(url("/operations")).then(handle),
   getOperation: (id: string): Promise<Operacao> =>
-    fetch(url(`/operations/${id}`)).then(handle),
+    afetch(url(`/operations/${id}`)).then(handle),
   createOperation: (body: {
     client_id?: string | null;
     client_name?: string;
@@ -140,23 +163,23 @@ export const api = {
     despesa?: number;
     observacoes?: string;
   }): Promise<Operacao> =>
-    fetch(url("/operations"), {
+    afetch(url("/operations"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(handle),
   deleteOperation: (id: string) =>
-    fetch(url(`/operations/${id}`), { method: "DELETE" }).then(handle),
+    afetch(url(`/operations/${id}`), { method: "DELETE" }).then(handle),
   receberCheque: (opId: string, idx: number): Promise<Operacao> =>
-    fetch(url(`/operations/${opId}/cheques/${idx}/receber`), { method: "POST" }).then(handle),
+    afetch(url(`/operations/${opId}/cheques/${idx}/receber`), { method: "POST" }).then(handle),
   devolverCheque: (opId: string, idx: number): Promise<Operacao> =>
-    fetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
+    afetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
   receberJurosCheque: (opId: string, idx: number): Promise<Operacao> =>
-    fetch(url(`/operations/${opId}/cheques/${idx}/receber-juros`), { method: "POST" }).then(handle),
+    afetch(url(`/operations/${opId}/cheques/${idx}/receber-juros`), { method: "POST" }).then(handle),
   editEmprestimo: (id: string, body: Partial<{ valor_principal: number; taxa: number; prazo_dias: number; periodo_taxa: "mensal"|"diaria"; tipo_juros: "simples"|"composto"; despesa: number; observacoes: string; }>): Promise<Emprestimo> =>
-    fetch(url(`/emprestimos/${id}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(handle),
+    afetch(url(`/emprestimos/${id}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(handle),
   receberJurosEmprestimo: (id: string, prazoExtra?: number): Promise<Emprestimo> =>
-    fetch(url(`/emprestimos/${id}/receber-juros${prazoExtra ? `?prazo_dias_extra=${prazoExtra}` : ""}`), {
+    afetch(url(`/emprestimos/${id}/receber-juros${prazoExtra ? `?prazo_dias_extra=${prazoExtra}` : ""}`), {
       method: "POST",
     }).then(handle),
   dividas: (): Promise<{
@@ -181,15 +204,15 @@ export const api = {
       label: string;
       observacao?: string;
     }>;
-  }> => fetch(url("/dividas")).then(handle),
+  }> => afetch(url("/dividas")).then(handle),
   registerPush: (body: { user_id: string; platform: string; device_token: string }) =>
-    fetch(url("/register-push"), {
+    afetch(url("/register-push"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(handle),
   notifyDue: (user_id: string) =>
-    fetch(url(`/notify-due?user_id=${encodeURIComponent(user_id)}`), { method: "POST" }).then(handle),
+    afetch(url(`/notify-due?user_id=${encodeURIComponent(user_id)}`), { method: "POST" }).then(handle),
 
   // empréstimos
   calcEmprestimo: (body: {
@@ -206,14 +229,14 @@ export const api = {
     data_vencimento: string;
     prazo_dias: number;
   }> =>
-    fetch(url("/emprestimos/calc"), {
+    afetch(url("/emprestimos/calc"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(handle),
-  listEmprestimos: (): Promise<Emprestimo[]> => fetch(url("/emprestimos")).then(handle),
+  listEmprestimos: (): Promise<Emprestimo[]> => afetch(url("/emprestimos")).then(handle),
   getEmprestimo: (id: string): Promise<Emprestimo> =>
-    fetch(url(`/emprestimos/${id}`)).then(handle),
+    afetch(url(`/emprestimos/${id}`)).then(handle),
   createEmprestimo: (body: {
     client_id?: string | null;
     client_name?: string;
@@ -226,19 +249,19 @@ export const api = {
     despesa?: number;
     observacoes?: string;
   }): Promise<Emprestimo> =>
-    fetch(url("/emprestimos"), {
+    afetch(url("/emprestimos"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then(handle),
   quitarEmprestimo: (id: string): Promise<Emprestimo> =>
-    fetch(url(`/emprestimos/${id}/quitar`), { method: "POST" }).then(handle),
+    afetch(url(`/emprestimos/${id}/quitar`), { method: "POST" }).then(handle),
   reabrirEmprestimo: (id: string): Promise<Emprestimo> =>
-    fetch(url(`/emprestimos/${id}/reabrir`), { method: "POST" }).then(handle),
+    afetch(url(`/emprestimos/${id}/reabrir`), { method: "POST" }).then(handle),
   deleteEmprestimo: (id: string) =>
-    fetch(url(`/emprestimos/${id}`), { method: "DELETE" }).then(handle),
+    afetch(url(`/emprestimos/${id}`), { method: "DELETE" }).then(handle),
 
-  dashboard: (): Promise<DashboardStats> => fetch(url("/dashboard")).then(handle),
+  dashboard: (): Promise<DashboardStats> => afetch(url("/dashboard")).then(handle),
 
   devedores: (): Promise<{
     total_devedores: number;
@@ -252,5 +275,5 @@ export const api = {
       emp_valor: number;
       total: number;
     }>;
-  }> => fetch(url("/devedores")).then(handle),
+  }> => afetch(url("/devedores")).then(handle),
 };

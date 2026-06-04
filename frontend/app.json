@@ -20,7 +20,9 @@
         "backgroundColor": "#000"
       },
       "edgeToEdgeEnabled": true,
-      "permissions": ["android.permission.READ_CONTACTS"]
+      "permissions": [
+        "android.permission.READ_CONTACTS"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -41,8 +43,12 @@
       "expo-font",
       [
         "expo-contacts",
-        { "contactsPermission": "Importar clientes da sua agenda de contatos" }
-      ]
+        {
+          "contactsPermission": "Importar clientes da sua agenda de contatos"
+        }
+      ],
+      "expo-secure-store",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true

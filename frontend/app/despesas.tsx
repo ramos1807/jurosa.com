@@ -28,7 +28,9 @@ import {
 } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
+import { getAuthToken } from "@/src/lib/api";
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+const authH = (): Record<string,string> => { const t = getAuthToken(); return t ? { Authorization: `Bearer ${t}` } : {}; };
 
 type Mov = {
   id: string;
@@ -57,7 +59,7 @@ export default function DespesasScreen() {
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${BASE}/api/movimentos`);
+      const r = await fetch(`${BASE}/api/movimentos`, { headers: authH() });
       const data = (await r.json()) as Mov[];
       setList(data.filter((m) => m.tipo === "despesa"));
     } catch (e) {
@@ -78,7 +80,7 @@ export default function DespesasScreen() {
     try {
       await fetch(`${BASE}/api/movimentos`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authH() },
         body: JSON.stringify({
           tipo: "despesa",
           valor: v,
@@ -100,7 +102,7 @@ export default function DespesasScreen() {
       const url = m.pago
         ? `${BASE}/api/movimentos/${m.id}/desfazer-pagamento`
         : `${BASE}/api/movimentos/${m.id}/pagar`;
-      await fetch(url, { method: "POST" });
+      await fetch(url, { method: "POST", headers: authH() });
       await load();
     } catch (e: any) {
       Alert.alert("Erro", e?.message ?? "Falha");
@@ -114,7 +116,7 @@ export default function DespesasScreen() {
         text: "Excluir", style: "destructive",
         onPress: async () => {
           try {
-            await fetch(`${BASE}/api/movimentos/${m.id}`, { method: "DELETE" });
+            await fetch(`${BASE}/api/movimentos/${m.id}`, { method: "DELETE", headers: authH() });
             await load();
           } catch (e: any) { Alert.alert("Erro", e?.message ?? "Falha"); }
         }

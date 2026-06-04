@@ -18,6 +18,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { api } from "@/src/lib/api";
+import { useAuth } from "@/src/lib/auth";
 import { formatBRL, formatCurrencyInput, parseBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
@@ -64,6 +65,14 @@ export default function Dashboard() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const { user, signOut } = useAuth();
+  const onLogout = () => {
+    Alert.alert("Sair da conta?", "Você precisará entrar novamente para acessar.", [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Sair", style: "destructive", onPress: () => signOut() },
+    ]);
+  };
+
   const saveMov = async () => {
     const valor = parseBRL(movValor);
     if (!showMov || !valor) { Alert.alert("Atenção", "Informe um valor."); return; }
@@ -88,8 +97,33 @@ export default function Dashboard() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />}
       >
         <View style={s.header}>
-          <Text style={s.eyebrow}>CREDFÁCIL · PAINEL</Text>
-          <Text style={s.h1}>Painel</Text>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.eyebrow}>CREDFÁCIL · PAINEL</Text>
+              <Text style={s.h1}>Painel</Text>
+              {user && (
+                <Text style={{ color: colors.textTertiary, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
+                  {user.name} · {user.plan_status === "trial" ? "Período grátis" : "Plano ativo"}
+                </Text>
+              )}
+            </View>
+            <TouchableOpacity
+              onPress={onLogout}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+              testID="btn-logout"
+            >
+              <Ionicons name="log-out-outline" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} /> : (

@@ -1,14 +1,59 @@
-import { Stack } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
+import { Platform, View, ActivityIndicator } from "react-native";
 
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
+import { AuthProvider, useAuth } from "@/src/lib/auth";
+import { colors } from "@/src/lib/theme";
 
-// Keep the native splash visible from cold start until icon fonts register.
-// Required because @expo/vector-icons' componentDidMount fallback fires
-// Font.loadAsync against a broken vendor path if any <Icon> mounts before
-// the family is registered — which throws on Android Expo Go.
 SplashScreen.preventAutoHideAsync();
+
+function RootStackGuard() {
+  const { user, loading, signInWithGoogleSession } = useAuth();
+  const router = useRouter();
+  const segments = useSegments();
+
+  // Web: detect ?session_id=... or #session_id=... on mount
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    try {
+      const hash = (window.location.hash || "").replace(/^#/, "");
+      const query = (window.location.search || "").replace(/^\?/, "");
+      const params = new URLSearchParams(hash || query);
+      const sid = params.get("session_id");
+      if (sid) {
+        // clean URL fragment immediately
+        try {
+          window.history.replaceState(null, "", window.location.pathname);
+        } catch {}
+        signInWithGoogleSession(sid).catch(() => {});
+      }
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Redirect logic based on auth state
+  useEffect(() => {
+    if (loading) return;
+    const inAuthScreen = segments[0] === "auth";
+    if (!user && !inAuthScreen) {
+      router.replace("/auth");
+    } else if (user && inAuthScreen) {
+      router.replace("/");
+    }
+  }, [user, loading, segments, router]);
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg }}>
+        <ActivityIndicator color={colors.primary} size="large" />
+      </View>
+    );
+  }
+
+  return <Stack screenOptions={{ headerShown: false }} />;
+}
 
 export default function RootLayout() {
   const [loaded, error] = useIconFonts();
@@ -19,9 +64,11 @@ export default function RootLayout() {
     }
   }, [loaded, error]);
 
-  // If the CDN is unreachable we fall through on error rather than wedging
-  // the app — icons will tofu, but the app still boots.
   if (!loaded && !error) return null;
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <AuthProvider>
+      <RootStackGuard />
+    </AuthProvider>
+  );
 }
