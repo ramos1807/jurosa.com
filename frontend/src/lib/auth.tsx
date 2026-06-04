@@ -20,8 +20,9 @@ export type User = {
   picture?: string | null;
   provider: "local" | "google" | string;
   trial_ends_at?: string | null;
-  plan_status: "trial" | "active" | "expired" | string;
+  plan_status: "trial" | "active" | "expired" | "owner" | string;
   plan_renews_at?: string | null;
+  is_admin?: boolean;
   created_at?: string;
 };
 

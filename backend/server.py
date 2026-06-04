@@ -35,6 +35,213 @@ api_router = APIRouter(prefix="/api")
 auth_router = build_auth_router(db)
 api_router.include_router(auth_router)
 
+# Authenticated dependency reused everywhere below.
+current_user = auth_router.dependencies_resolver  # type: ignore[attr-defined]
+
+# Multi-tenant context: stores current request's user_id so the DB wrapper below
+# can transparently inject `user_id` into every query/insert.
+from contextvars import ContextVar  # noqa: E402
+_current_uid: ContextVar[Optional[str]] = ContextVar("_current_uid", default=None)
+
+
+async def _resolve_and_set_user(user: dict = Depends(current_user)) -> dict:
+    _current_uid.set(user["user_id"])
+    return user
+
+
+def _uid(u: dict) -> str:
+    return u["user_id"]
+
+
+# Billing router (Pix manual + plan info) — needs current_user dependency
+from billing import build_billing_router, can_user_write  # noqa: E402
+billing_router = build_billing_router(db, current_user)
+api_router.include_router(billing_router)
+
+
+def _ensure_write(u: dict):
+    """Bloqueia ações de escrita quando o plano expirou (trial OU pago).
+    Modo só leitura — usuário pode visualizar tudo mas não pode criar/editar."""
+    if not can_user_write(u):
+        raise HTTPException(
+            status_code=402,
+            detail="Seu período de teste expirou. Renove o plano para continuar criando.",
+        )
+
+
+# ===== Tenant-aware DB wrapper =====
+# Wraps tenant collections so reads/updates always filter by user_id, and
+# inserts always carry user_id. Auth/billing collections pass through untouched.
+class _TenantCol:
+    def __init__(self, real):
+        self._real = real
+
+    def _inject(self, q):
+        uid = _current_uid.get()
+        if uid is None:
+            return q
+        if q is None:
+            return {"user_id": uid}
+        if isinstance(q, dict):
+            if "user_id" in q:
+                return q
+            return {**q, "user_id": uid}
+        return q
+
+    def find(self, q=None, *a, **kw):
+        return self._real.find(self._inject(q or {}), *a, **kw)
+
+    def aggregate(self, pipeline, *a, **kw):
+        uid = _current_uid.get()
+        if uid and isinstance(pipeline, list):
+            pipeline = [{"$match": {"user_id": uid}}, *pipeline]
+        return self._real.aggregate(pipeline, *a, **kw)
+
+    async def find_one(self, q=None, *a, **kw):
+        return await self._real.find_one(self._inject(q or {}), *a, **kw)
+
+    async def count_documents(self, q=None, *a, **kw):
+        return await self._real.count_documents(self._inject(q or {}), *a, **kw)
+
+    async def update_one(self, q, *a, **kw):
+        return await self._real.update_one(self._inject(q or {}), *a, **kw)
+
+    async def update_many(self, q, *a, **kw):
+        return await self._real.update_many(self._inject(q or {}), *a, **kw)
+
+    async def delete_one(self, q, *a, **kw):
+        return await self._real.delete_one(self._inject(q or {}), *a, **kw)
+
+    async def delete_many(self, q, *a, **kw):
+        return await self._real.delete_many(self._inject(q or {}), *a, **kw)
+
+    async def insert_one(self, doc, *a, **kw):
+        uid = _current_uid.get()
+        if uid and isinstance(doc, dict) and "user_id" not in doc:
+            doc = {**doc, "user_id": uid}
+        return await self._real.insert_one(doc, *a, **kw)
+
+    async def insert_many(self, docs, *a, **kw):
+        uid = _current_uid.get()
+        if uid:
+            docs = [
+                ({**d, "user_id": uid} if isinstance(d, dict) and "user_id" not in d else d)
+                for d in docs
+            ]
+        return await self._real.insert_many(docs, *a, **kw)
+
+
+_raw_db = db
+
+
+class _DBProxy:
+    _TENANT = {"clients", "operacoes", "emprestimos", "movimentos"}
+
+    def __getattr__(self, name):
+        # avoid infinite recursion on internal attrs
+        if name.startswith("_"):
+            raise AttributeError(name)
+        col = getattr(_raw_db, name)
+        if name in self._TENANT:
+            return _TenantCol(col)
+        return col
+
+    def __getitem__(self, name):
+        return self.__getattr__(name)
+
+
+db = _DBProxy()  # type: ignore[assignment]
+
+# All endpoints below this point are tenant-aware: they require auth and
+# implicitly filter their queries by user_id via the proxy + ContextVar.
+protected_router = APIRouter(dependencies=[Depends(_resolve_and_set_user)])
+# Each request stores its authenticated user_id in a ContextVar so the DB
+# wrapper below can inject `user_id` into every query/insert transparently.
+from contextvars import ContextVar  # noqa: E402
+
+_current_uid: ContextVar[Optional[str]] = ContextVar("_current_uid", default=None)
+
+
+async def _resolve_and_set_user(user: dict = Depends(current_user)) -> dict:
+    _current_uid.set(user["user_id"])
+    return user
+
+
+def _uid(u: dict) -> str:
+    return u["user_id"]
+
+
+def _ensure_write(u: dict):
+    """Bloqueia ações de escrita quando o plano expirou (trial OU pago).
+    Modo "só leitura" — usuário pode visualizar tudo mas não pode criar/editar."""
+    if not can_user_write(u):
+        raise HTTPException(
+            status_code=402,
+            detail="Seu período de teste expirou. Renove o plano para continuar criando.",
+        )
+
+
+# ===== Tenant-aware DB wrapper =====
+# Wraps a Motor collection and injects {"user_id": _current_uid.get()} into
+# every read/update/delete filter, and into every inserted document.
+class _TenantCol:
+    def __init__(self, real):
+        self._real = real
+
+    def _inject(self, q):
+        uid = _current_uid.get()
+        if uid is None:
+            return q
+        if q is None:
+            return {"user_id": uid}
+        if isinstance(q, dict):
+            if "user_id" in q:
+                return q
+            return {**q, "user_id": uid}
+        return q
+
+    def find(self, q=None, *a, **kw):
+        return self._real.find(self._inject(q or {}), *a, **kw)
+
+    def aggregate(self, pipeline, *a, **kw):
+        uid = _current_uid.get()
+        if uid and isinstance(pipeline, list):
+            pipeline = [{"$match": {"user_id": uid}}, *pipeline]
+        return self._real.aggregate(pipeline, *a, **kw)
+
+    async def find_one(self, q=None, *a, **kw):
+        return await self._real.find_one(self._inject(q or {}), *a, **kw)
+
+    async def count_documents(self, q=None, *a, **kw):
+        return await self._real.count_documents(self._inject(q or {}), *a, **kw)
+
+    async def update_one(self, q, *a, **kw):
+        return await self._real.update_one(self._inject(q or {}), *a, **kw)
+
+    async def update_many(self, q, *a, **kw):
+        return await self._real.update_many(self._inject(q or {}), *a, **kw)
+
+    async def delete_one(self, q, *a, **kw):
+        return await self._real.delete_one(self._inject(q or {}), *a, **kw)
+
+    async def delete_many(self, q, *a, **kw):
+        return await self._real.delete_many(self._inject(q or {}), *a, **kw)
+
+    async def insert_one(self, doc, *a, **kw):
+        uid = _current_uid.get()
+        if uid and isinstance(doc, dict) and "user_id" not in doc:
+            doc = {**doc, "user_id": uid}
+        return await self._real.insert_one(doc, *a, **kw)
+
+    async def insert_many(self, docs, *a, **kw):
+        uid = _current_uid.get()
+        if uid:
+            docs = [
+                ({**d, "user_id": uid} if isinstance(d, dict) and "user_id" not in d else d)
+                for d in docs
+            ]
+        return await self._real.insert_many(docs, *a, **kw)
+
 
 # ---------- Models ----------
 class Client(BaseModel):
@@ -165,20 +372,20 @@ async def root():
 
 
 # Clients
-@api_router.post("/clients", response_model=Client)
+@protected_router.post("/clients", response_model=Client)
 async def create_client(payload: ClientCreate):
     c = Client(**payload.dict())
     await db.clients.insert_one(c.dict())
     return c
 
 
-@api_router.get("/clients", response_model=List[Client])
+@protected_router.get("/clients", response_model=List[Client])
 async def list_clients():
     rows = await db.clients.find({}, {"_id": 0}).sort("nome", 1).to_list(1000)
     return [Client(**r) for r in rows]
 
 
-@api_router.delete("/clients/{client_id}")
+@protected_router.delete("/clients/{client_id}")
 async def delete_client(client_id: str):
     res = await db.clients.delete_one({"id": client_id})
     if res.deleted_count == 0:
@@ -195,7 +402,7 @@ class CalcRequest(BaseModel):
     data_operacao: Optional[str] = None
 
 
-@api_router.post("/calc")
+@protected_router.post("/calc")
 async def calc_preview(req: CalcRequest):
     base = _parse_date(req.data_operacao) if req.data_operacao else datetime.now(timezone.utc).date()
     cheques_out = []
@@ -226,7 +433,7 @@ async def calc_preview(req: CalcRequest):
     }
 
 
-@api_router.post("/operations", response_model=Operacao)
+@protected_router.post("/operations", response_model=Operacao)
 async def create_operation(payload: OperacaoCreate):
     base = _parse_date(payload.data_operacao) if payload.data_operacao else datetime.now(timezone.utc).date()
     enriched: List[Cheque] = []
@@ -274,13 +481,13 @@ async def create_operation(payload: OperacaoCreate):
     return op
 
 
-@api_router.get("/operations", response_model=List[Operacao])
+@protected_router.get("/operations", response_model=List[Operacao])
 async def list_operations():
     rows = await db.operations.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return [Operacao(**r) for r in rows]
 
 
-@api_router.get("/operations/{op_id}", response_model=Operacao)
+@protected_router.get("/operations/{op_id}", response_model=Operacao)
 async def get_operation(op_id: str):
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
@@ -288,7 +495,7 @@ async def get_operation(op_id: str):
     return Operacao(**row)
 
 
-@api_router.delete("/operations/{op_id}")
+@protected_router.delete("/operations/{op_id}")
 async def delete_operation(op_id: str):
     res = await db.operations.delete_one({"id": op_id})
     if res.deleted_count == 0:
@@ -296,7 +503,7 @@ async def delete_operation(op_id: str):
     return {"ok": True}
 
 
-@api_router.post("/operations/{op_id}/cheques/{idx}/receber", response_model=Operacao)
+@protected_router.post("/operations/{op_id}/cheques/{idx}/receber", response_model=Operacao)
 async def receber_cheque(op_id: str, idx: int):
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
@@ -311,7 +518,7 @@ async def receber_cheque(op_id: str, idx: int):
     return Operacao(**row)
 
 
-@api_router.post("/operations/{op_id}/cheques/{idx}/devolver", response_model=Operacao)
+@protected_router.post("/operations/{op_id}/cheques/{idx}/devolver", response_model=Operacao)
 async def devolver_cheque(op_id: str, idx: int):
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
@@ -326,7 +533,7 @@ async def devolver_cheque(op_id: str, idx: int):
     return Operacao(**row)
 
 
-@api_router.post("/operations/{op_id}/cheques/{idx}/receber-juros", response_model=Operacao)
+@protected_router.post("/operations/{op_id}/cheques/{idx}/receber-juros", response_model=Operacao)
 async def receber_juros_cheque(op_id: str, idx: int):
     """Recebe apenas os juros vencidos do cheque, mantém cheque em aberto, reinicia contagem de juros."""
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
@@ -371,7 +578,7 @@ class EmprestimoCalcRequest(BaseModel):
     data_emprestimo: Optional[str] = None
 
 
-@api_router.post("/emprestimos/calc")
+@protected_router.post("/emprestimos/calc")
 async def calc_emprestimo(req: EmprestimoCalcRequest):
     base = _parse_date(req.data_emprestimo) if req.data_emprestimo else datetime.now(timezone.utc).date()
     venc = base + timedelta(days=req.prazo_dias)
@@ -385,7 +592,7 @@ async def calc_emprestimo(req: EmprestimoCalcRequest):
     }
 
 
-@api_router.post("/emprestimos", response_model=Emprestimo)
+@protected_router.post("/emprestimos", response_model=Emprestimo)
 async def create_emprestimo(payload: EmprestimoCreate):
     base = _parse_date(payload.data_emprestimo) if payload.data_emprestimo else datetime.now(timezone.utc).date()
     venc = base + timedelta(days=payload.prazo_dias)
@@ -410,13 +617,13 @@ async def create_emprestimo(payload: EmprestimoCreate):
     return e
 
 
-@api_router.get("/emprestimos", response_model=List[Emprestimo])
+@protected_router.get("/emprestimos", response_model=List[Emprestimo])
 async def list_emprestimos():
     rows = await db.emprestimos.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return [Emprestimo(**r) for r in rows]
 
 
-@api_router.get("/emprestimos/{eid}", response_model=Emprestimo)
+@protected_router.get("/emprestimos/{eid}", response_model=Emprestimo)
 async def get_emprestimo(eid: str):
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
@@ -424,7 +631,7 @@ async def get_emprestimo(eid: str):
     return Emprestimo(**row)
 
 
-@api_router.post("/emprestimos/{eid}/quitar", response_model=Emprestimo)
+@protected_router.post("/emprestimos/{eid}/quitar", response_model=Emprestimo)
 async def quitar_emprestimo(eid: str):
     now = datetime.now(timezone.utc).date().isoformat()
     res = await db.emprestimos.update_one(
@@ -437,7 +644,7 @@ async def quitar_emprestimo(eid: str):
     return Emprestimo(**row)
 
 
-@api_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)
+@protected_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)
 async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = None):
     """Recolhe os juros pelos DIAS REALMENTE USADOS desde o início do período corrente
     (taxa mensal é convertida pra diária dividindo por 30). Depois rola o empréstimo
@@ -505,7 +712,7 @@ class EmprestimoEdit(BaseModel):
     data_vencimento: Optional[str] = None
 
 
-@api_router.patch("/emprestimos/{eid}", response_model=Emprestimo)
+@protected_router.patch("/emprestimos/{eid}", response_model=Emprestimo)
 async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
@@ -539,7 +746,7 @@ async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
     return Emprestimo(**row)
 
 
-@api_router.delete("/emprestimos/{eid}/pagamentos/{idx}", response_model=Emprestimo)
+@protected_router.delete("/emprestimos/{eid}/pagamentos/{idx}", response_model=Emprestimo)
 async def del_pagamento_emprestimo(eid: str, idx: int):
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
@@ -561,7 +768,7 @@ async def del_pagamento_emprestimo(eid: str, idx: int):
     return Emprestimo(**row)
 
 
-@api_router.get("/dividas-pagas")
+@protected_router.get("/dividas-pagas")
 async def dividas_pagas():
     """Lista cheques recebidos + empréstimos quitados, ordenados por data desc."""
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
@@ -597,7 +804,7 @@ async def dividas_pagas():
     return {"total": total, "qtd": len(items), "items": items}
 
 
-@api_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
+@protected_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
 async def reabrir_emprestimo(eid: str):
     res = await db.emprestimos.update_one(
         {"id": eid},
@@ -609,7 +816,7 @@ async def reabrir_emprestimo(eid: str):
     return Emprestimo(**row)
 
 
-@api_router.delete("/emprestimos/{eid}")
+@protected_router.delete("/emprestimos/{eid}")
 async def delete_emprestimo(eid: str):
     res = await db.emprestimos.delete_one({"id": eid})
     if res.deleted_count == 0:
@@ -618,7 +825,7 @@ async def delete_emprestimo(eid: str):
 
 
 # Dashboard
-@api_router.get("/dividas")
+@protected_router.get("/dividas")
 async def dividas():
     """Lista unificada de cheques abertos + empréstimos abertos ordenada por vencimento."""
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
@@ -707,7 +914,7 @@ class MovimentoCreate(BaseModel):
     pago: Optional[bool] = True
 
 
-@api_router.post("/movimentos", response_model=Movimento)
+@protected_router.post("/movimentos", response_model=Movimento)
 async def create_movimento(payload: MovimentoCreate):
     pago = payload.pago if payload.pago is not None else True
     m = Movimento(
@@ -723,7 +930,7 @@ async def create_movimento(payload: MovimentoCreate):
     return m
 
 
-@api_router.post("/movimentos/{mid}/pagar", response_model=Movimento)
+@protected_router.post("/movimentos/{mid}/pagar", response_model=Movimento)
 async def pagar_movimento(mid: str):
     row = await db.movimentos.find_one({"id": mid}, {"_id": 0})
     if not row:
@@ -737,7 +944,7 @@ async def pagar_movimento(mid: str):
     return Movimento(**row)
 
 
-@api_router.post("/movimentos/{mid}/desfazer-pagamento", response_model=Movimento)
+@protected_router.post("/movimentos/{mid}/desfazer-pagamento", response_model=Movimento)
 async def desfazer_pagamento(mid: str):
     row = await db.movimentos.find_one({"id": mid}, {"_id": 0})
     if not row:
@@ -750,13 +957,13 @@ async def desfazer_pagamento(mid: str):
     return Movimento(**row)
 
 
-@api_router.get("/movimentos", response_model=List[Movimento])
+@protected_router.get("/movimentos", response_model=List[Movimento])
 async def list_movimentos():
     rows = await db.movimentos.find({}, {"_id": 0}).sort("data", -1).to_list(1000)
     return [Movimento(**r) for r in rows]
 
 
-@api_router.delete("/movimentos/{mid}")
+@protected_router.delete("/movimentos/{mid}")
 async def delete_movimento(mid: str):
     res = await db.movimentos.delete_one({"id": mid})
     if res.deleted_count == 0:
@@ -765,7 +972,7 @@ async def delete_movimento(mid: str):
 
 
 # Dashboard
-@api_router.get("/devedores")
+@protected_router.get("/devedores")
 async def devedores():
     """Aggregate per-client open debt across cheques + emprestimos."""
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
@@ -847,7 +1054,7 @@ async def devedores():
     }
 
 
-@api_router.get("/dashboard")
+@protected_router.get("/dashboard")
 async def dashboard():
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
     emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
@@ -961,6 +1168,8 @@ async def dashboard():
     }
 
 
+# Mount protected (tenant-scoped) router into api_router so the /api prefix applies.
+api_router.include_router(protected_router)
 app.include_router(api_router)
 
 
@@ -971,7 +1180,7 @@ class RegisterPushBody(BaseModel):
     device_token: str
 
 
-@api_router.post("/register-push", status_code=201)
+@protected_router.post("/register-push", status_code=201)
 async def register_push(body: RegisterPushBody):
     try:
         resp = await _push_client.post("/api/v1/push/users/register", json=body.model_dump())
@@ -1002,7 +1211,7 @@ async def send_push(recipients: List[str], data: dict, idempotency_key: Optional
     resp.raise_for_status()
 
 
-@api_router.post("/notify-due")
+@protected_router.post("/notify-due")
 async def notify_due(user_id: str):
     """Envia notificações para o usuário sobre cheques/empréstimos vencendo hoje ou amanhã."""
     today = datetime.now(timezone.utc).date()
@@ -1067,10 +1276,15 @@ logger = logging.getLogger(__name__)
 @app.on_event("startup")
 async def _create_indexes():
     try:
-        await db.users.create_index("email", unique=True)
-        await db.users.create_index("user_id", unique=True)
-        await db.user_sessions.create_index("session_token", unique=True)
-        await db.user_sessions.create_index("user_id")
+        await _raw_db.users.create_index("email", unique=True)
+        await _raw_db.users.create_index("user_id", unique=True)
+        await _raw_db.user_sessions.create_index("session_token", unique=True)
+        await _raw_db.user_sessions.create_index("user_id")
+        await _raw_db.clients.create_index("user_id")
+        await _raw_db.operacoes.create_index("user_id")
+        await _raw_db.emprestimos.create_index("user_id")
+        await _raw_db.movimentos.create_index("user_id")
+        await _raw_db.payments.create_index([("user_id", 1), ("created_at", -1)])
     except Exception as e:
         logger.warning(f"index creation failed: {e}")
 

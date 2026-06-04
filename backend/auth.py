@@ -43,8 +43,9 @@ class UserPublic(BaseModel):
     picture: Optional[str] = None
     provider: str = "local"  # "local" | "google"
     trial_ends_at: Optional[str] = None
-    plan_status: str = "trial"  # "trial" | "active" | "expired"
+    plan_status: str = "trial"  # "trial" | "active" | "expired" | "owner"
     plan_renews_at: Optional[str] = None
+    is_admin: bool = False
     created_at: str
 
 
@@ -115,6 +116,11 @@ def _new_user_doc(*, email: str, name: str, provider: str, hashed_pw: Optional[s
 
 
 def _public(u: dict) -> UserPublic:
+    owner_email = os.environ.get("OWNER_EMAIL", "").lower().strip()
+    is_owner = bool(u.get("is_admin")) or (owner_email and u.get("email", "").lower() == owner_email)
+    plan_status = u.get("plan_status") or "trial"
+    if is_owner:
+        plan_status = "owner"
     return UserPublic(
         user_id=u["user_id"],
         email=u["email"],
@@ -122,8 +128,9 @@ def _public(u: dict) -> UserPublic:
         picture=u.get("picture"),
         provider=u.get("provider") or "local",
         trial_ends_at=u.get("trial_ends_at"),
-        plan_status=u.get("plan_status") or "trial",
+        plan_status=plan_status,
         plan_renews_at=u.get("plan_renews_at"),
+        is_admin=bool(is_owner),
         created_at=u.get("created_at") or _now_iso(),
     )
 

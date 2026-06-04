@@ -102,8 +102,16 @@ export default function Dashboard() {
               <Text style={s.eyebrow}>CREDFÁCIL · PAINEL</Text>
               <Text style={s.h1}>Painel</Text>
               {user && (
-                <Text style={{ color: colors.textTertiary, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
-                  {user.name} · {user.plan_status === "trial" ? "Período grátis" : "Plano ativo"}
+                <Text style={{ color: user.is_admin ? colors.warning : colors.textTertiary, fontSize: 12, marginTop: 2, fontWeight: user.is_admin ? "700" : "400" as any }} numberOfLines={1}>
+                  {user.name}
+                  {" · "}
+                  {user.is_admin
+                    ? "DONO · Acesso Vitalício"
+                    : user.plan_status === "trial"
+                    ? "Período grátis"
+                    : user.plan_status === "expired"
+                    ? "Plano expirado"
+                    : "Plano ativo"}
                 </Text>
               )}
             </View>
@@ -199,6 +207,50 @@ export default function Dashboard() {
               <Text style={s.eyebrowSmall}>DÍVIDAS PAGAS</Text>
               <Text style={[s.devValue, { color: colors.primary }]}>Ver histórico</Text>
               <Text style={s.hint}>Cheques recebidos + empréstimos quitados</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          </TouchableOpacity>
+
+          {/* Painel Admin (somente dono) */}
+          {user?.is_admin && (
+            <TouchableOpacity
+              style={[s.devCard, { borderColor: "rgba(245,158,11,0.4)" }]}
+              onPress={() => router.push("/admin")}
+              testID="dash-admin-card"
+              activeOpacity={0.8}
+            >
+              <View style={[s.devIcon, { backgroundColor: "rgba(245,158,11,0.15)" }]}>
+                <Ionicons name="shield-checkmark" size={18} color={colors.warning} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.eyebrowSmall}>PAINEL ADMIN · DONO</Text>
+                <Text style={[s.devValue, { color: colors.warning }]}>Gerenciar SaaS</Text>
+                <Text style={s.hint}>Confirmar pagamentos · ver usuários</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+            </TouchableOpacity>
+          )}
+
+          {/* Plano / Pagamento */}
+          <TouchableOpacity
+            style={[s.devCard, { borderColor: "rgba(16,185,129,0.3)" }]}
+            onPress={() => router.push("/plano")}
+            testID="dash-plano-card"
+            activeOpacity={0.8}
+          >
+            <View style={[s.devIcon, { backgroundColor: "rgba(16,185,129,0.12)" }]}>
+              <Ionicons name="card" size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.eyebrowSmall}>MEU PLANO</Text>
+              <Text style={[s.devValue, { color: colors.primary }]}>
+                {user?.plan_status === "active"
+                  ? "Plano Ativo"
+                  : user?.plan_status === "trial"
+                  ? "Trial Grátis (7 dias)"
+                  : "Renovar Plano"}
+              </Text>
+              <Text style={s.hint}>R$ 49,99/mês · pague via Pix</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
