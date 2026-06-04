@@ -436,8 +436,13 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
                 onChangeText={(t) => {
                   setClienteNome(t);
                   setClienteId(null);
+                  // Abre as sugestões automaticamente quando o usuário começa a digitar
+                  if (t.trim().length > 0) setShowClientPicker(true);
                 }}
-                placeholder="Nome do cliente (opcional)"
+                onFocus={() => {
+                  if (clientes.length > 0) setShowClientPicker(true);
+                }}
+                placeholder="Digite o nome do cliente..."
                 placeholderTextColor={colors.textTertiary}
                 testID="input-cliente-nome"
               />
@@ -447,25 +452,58 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
                 color={colors.textTertiary}
               />
             </TouchableOpacity>
-            {showClientPicker && clientes.length > 0 && (
-              <View style={styles.clientList}>
-                {clientes.map((c) => (
-                  <TouchableOpacity
-                    key={c.id}
-                    style={styles.clientItem}
-                    onPress={() => {
-                      setClienteNome(c.nome);
-                      setClienteId(c.id);
-                      setShowClientPicker(false);
-                    }}
-                    testID={`pick-cliente-${c.id}`}
-                  >
-                    <Text style={styles.clientName}>{c.nome}</Text>
-                    {!!c.cpf && <Text style={styles.clientCpf}>{c.cpf}</Text>}
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
+            {showClientPicker && (() => {
+              const q = clienteNome.trim().toLowerCase();
+              const norm = (s: string) => (s || "").toLowerCase();
+              const filtered = q
+                ? clientes.filter(
+                    (c) =>
+                      norm(c.nome).includes(q) ||
+                      norm(c.cpf || "").includes(q) ||
+                      norm(c.telefone || "").includes(q),
+                  )
+                : clientes;
+              if (filtered.length === 0) {
+                return (
+                  <View style={styles.clientList}>
+                    <Text style={styles.clientEmpty}>
+                      Nenhum cliente encontrado. Continue digitando o nome para criar um novo.
+                    </Text>
+                  </View>
+                );
+              }
+              return (
+                <View style={styles.clientList}>
+                  {filtered.slice(0, 8).map((c) => (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={styles.clientItem}
+                      onPress={() => {
+                        setClienteNome(c.nome);
+                        setClienteId(c.id);
+                        setShowClientPicker(false);
+                      }}
+                      testID={`pick-cliente-${c.id}`}
+                    >
+                      <View style={styles.clientItemAvatar}>
+                        <Text style={styles.clientItemAvatarText}>
+                          {(c.nome || "?").charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.clientName}>{c.nome}</Text>
+                        {(c.cpf || c.telefone) && (
+                          <Text style={styles.clientCpf}>
+                            {[c.cpf, c.telefone].filter(Boolean).join(" · ")}
+                          </Text>
+                        )}
+                      </View>
+                      <Ionicons name="checkmark-circle-outline" size={18} color={colors.textTertiary} />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              );
+            })()}
           </View>
 
           {/* Parâmetros */}
@@ -890,7 +928,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxHeight: 220,
   },
-  clientItem: { paddingVertical: 12, paddingHorizontal: 14, borderBottomColor: colors.border, borderBottomWidth: 1 },
+  clientItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+  },
+  clientItemAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(16,185,129,0.12)",
+    borderColor: "rgba(16,185,129,0.25)",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  clientItemAvatarText: { color: colors.primary, fontSize: 12, fontWeight: "700" },
+  clientEmpty: {
+    color: colors.textTertiary,
+    fontSize: 12,
+    padding: 12,
+    fontStyle: "italic",
+  },
   clientName: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
   clientCpf: { color: colors.textTertiary, fontSize: 12, fontFamily: "monospace", marginTop: 2 },
   chequeBlock: {
