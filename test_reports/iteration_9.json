@@ -1,0 +1,59 @@
+{
+  "summary": "End-to-end backend smoke after multi-tenant + free-mode refactor. 25/26 tests passed (96%). ONE CRITICAL DATA LEAK FOUND: /api/operations is NOT tenant-isolated because _DBProxy._TENANT lists 'operacoes' (Portuguese) but every endpoint in server.py uses db.operations (English). joao can list/GET operations created by adriano. All other tenant-scoped endpoints (clients, emprestimos, movimentos) ARE correctly isolated. Auth (JWT login, /auth/me, 401 on missing/invalid token, owner detection) ✅. Core flows (calc math, operations CRUD + cheque receber/devolver/receber-juros, emprestimos create + rolling receber-juros without prazo_dias_extra, movimentos despesa-a-pagar + pagar + desfazer with correct saldo_disponivel deltas) ✅. Dashboard returns 25+ keys including mov_despesa_a_pagar; devedores carry telefone; dividas sorted by vencimento; dividas-pagas works ✅. Free mode: owner gets plan_status='owner' days_left=9999; regular user can write (BILLING_ENABLED=false skip works); /api/billing/admin/usuarios returns 200 for adriano and 403 for joao ✅.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/operations, GET /api/operations/{id}, POST /api/operations/{id}/* (all op endpoints)",
+        "issue": "TENANT DATA LEAK: _DBProxy._TENANT = {'clients','operacoes','emprestimos','movimentos'} uses Portuguese 'operacoes' but server.py uses db.operations (English collection name). _TenantCol wrapper therefore never applies to operations — inserts go in without user_id and reads return ALL tenants' operations. Reproduced: created op as adriano, then joao's GET /api/operations included it (test_operation_tenant_isolation failed). Reference: /app/backend/server.py:143 vs server.py:485,491,497,505,513,521,528,536,544,571,779,836,983,1064,1224.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "n/a",
+        "issue": "Duplicate definitions in server.py: _current_uid, _resolve_and_set_user, _uid, _ensure_write, and _TenantCol are defined TWICE (lines 44/167, 47/170, 52/175, 62/179, 80/192). The second (later) _ensure_write at line 179 calls can_user_write WITHOUT the BILLING_ENABLED guard — but it's never used because protected_router was created at line 162 referencing the first _resolve_and_set_user. Currently harmless but extremely fragile and confusing; clean up before something breaks."
+      },
+      {
+        "endpoint": "startup _create_indexes",
+        "issue": "create_index is called on _raw_db.operacoes (line 1289), which is empty/unused. The real collection is _raw_db.operations and currently has no user_id index. After fixing the _TENANT name, also fix the index name."
+      },
+      {
+        "endpoint": "MongoDB",
+        "issue": "Pre-existing document in db.operations (id=3cb05253..., client_name='adriano ramos') has NO user_id field. After fixing the tenant bug, this orphan will be invisible to everyone. Main agent should decide whether to backfill user_id=adriano's user_id or delete."
+      },
+      {
+        "endpoint": "POST /api/operations/{id}/cheques/{idx}/receber",
+        "issue": "Cosmetic: bcrypt version warning in backend logs (passlib + bcrypt>=4 incompatibility). Per request, ignored."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration9_multitenant.py",
+    "/app/test_reports/pytest/pytest_iter9.xml"
+  ],
+  "action_items": [
+    "FIX CRITICAL: in /app/backend/server.py line 143, change _TENANT = {'clients','operacoes','emprestimos','movimentos'} to include 'operations' (English) — either replace 'operacoes' with 'operations' or add both. After the fix, ALL existing operations docs need user_id backfilled or they will become invisible. Decision needed: backfill all current orphan operations to adriano's user_id (likely correct since adriano is the owner) OR delete legacy data.",
+    "Remove the DUPLICATE block in server.py (lines ~165–248): second definition of _current_uid, _resolve_and_set_user, _uid, _ensure_write, _TenantCol. Keep only one source of truth.",
+    "In _create_indexes (line 1289), fix `_raw_db.operacoes.create_index('user_id')` → `_raw_db.operations.create_index('user_id')` to match the actual collection name.",
+    "After backend fix, re-run /app/backend/tests/test_iteration9_multitenant.py — expect 26/26."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 1300 lines with duplicated tenant/auth helpers — split into modules (tenant_db.py, dashboard.py, movimentos.py).",
+    "The _TENANT set must match exact Motor collection names; consider deriving it from a single constant used by both create_index and _DBProxy to prevent name drift like the operacoes/operations bug.",
+    "_TenantCol wraps Motor methods but does NOT wrap find_one_and_update or replace_one — if added later, isolation will silently break again. Consider wrapping via __getattr__ that injects on every method, or use a proper MongoDB schema/role.",
+    "Several endpoints fetch entire collections to memory (.to_list(5000)) — fine for now but will not scale; aggregate filtering should move into Mongo pipelines."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "96% (25/26)", "frontend": "not tested (skipped per request)"},
+  "seed_data_creation": "No persistent test data left behind — all created clients/operations/emprestimos/movimentos are deleted in finally blocks. Pre-existing orphan op (adriano ramos, no user_id) was NOT created by tests; left as-is for main agent to triage during backfill.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Re-run /app/backend/tests/test_iteration9_multitenant.py after the _TENANT fix and orphan-op backfill. The single failing test is TestCalcAndOperations::test_operation_tenant_isolation. The other 25 cover auth, isolation for clients, full cheque/loan/movimento flows, dashboard keys, free-mode plan + admin endpoints — all green. Test creds: adriano@credfacil.com / senha123 (owner), joao@teste.com / senha123 (regular).",
+  "rca_of_issue": "ROOT CAUSE: In server.py the _DBProxy._TENANT set lists 'operacoes' (Portuguese) but every endpoint accesses db.operations (English). __getattr__ therefore returns the raw Motor collection (NOT wrapped by _TenantCol) for 'operations'. Result: (a) insert_one does not inject user_id, (b) find/find_one does not filter by user_id. REPRO: login adriano → POST /api/operations → login joao → GET /api/operations → joao sees adriano's op. CONFIRMED in Mongo: db.operations has 0 docs with user_id, all docs are global. FIX: change line 143 to {'clients','operations','emprestimos','movimentos'} (or include both names to be safe), then run a one-time migration: db.operations.update_many({'user_id': {'$exists': False}}, {'$set': {'user_id': '<adriano_user_id>'}}). Also update the create_index call (line 1289) from 'operacoes' to 'operations'."
+}
