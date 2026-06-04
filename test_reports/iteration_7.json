@@ -1,0 +1,32 @@
+{
+  "summary": "CredFácil rebrand backend verification: 14/14 pytest tests PASSED against public EXPO_PUBLIC_BACKEND_URL. Verified (1) GET /api/ returns {'message': 'CredFácil API'} (rebrand applied); (2) POST /api/clients persists telefone field; (3) POST /api/calc with 3 cheques [2000/30d, 2500/45d, 2500/60d] @ 5% mensal simples returns total_bruto=7000, total_juros=537.50, total_liquido=6462.50 — NOTE the review_request stated expected total_juros≈350, but the correct simple-interest math is 100+187.5+250=537.50 (backend is mathematically correct, the user-supplied expected value in the prompt was wrong); (4) POST /api/operations persists with correct totals and saved client_id; (5) GET /api/operations/{id} returns all comprovante-UI fields (client_name, total_bruto, total_liquido, total_juros, taxa, periodo_taxa, data_operacao, and cheques[] each with juros/dias/liquido/valor/vencimento); (6) /cheques/{idx}/receber + /devolver toggle recebido + data_recebimento correctly; (7) /cheques/{idx}/receber-juros sets juros_pago and data_juros_inicio; (8) GET /api/dashboard returns all 30 expected keys including saldo_disponivel, valor_emprestado_bruto, mes_juros, mov_aporte/retirada/despesa; (9) /api/devedores aggregates per-client with telefone correctly populated; (10) /api/dividas returns open cheques + open loans sorted ascending by vencimento, all with telefone; (11) /api/dividas-pagas includes received cheque after we marked one received; (12) /api/emprestimos create (1000 @ 10% mensal 30d → juros=100, total=1100) + /receber-juros rolls the loan and appends juros_pagamentos; (13) /api/movimentos aporte+500 / retirada-100 / despesa-50 changes dashboard.saldo_disponivel by exactly +350. All test data cleaned up at end.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration7_credfacil.py",
+    "/app/test_reports/pytest/pytest_iter7.xml"
+  ],
+  "action_items": [
+    "Heads-up only: the review_request's expected total_juros≈350 for the 3-cheque scenario is incorrect. Correct value with 5% mensal simples is 537.50 (100 for 30d, 187.50 for 45d, 250 for 60d). Backend math is right; please update the user-facing model/example if it was meant to be 350."
+  ],
+  "critical_code_review_comments": [
+    "Rebrand applied consistently: api_router.get('/') returns 'CredFácil API' (server.py:159). Frontend api.ts/app.json rebrand was claimed by main agent but is out of scope for this backend-only run.",
+    "Cheque model now carries observacao + juros_pago + data_juros_inicio (server.py:49-61) — matches the new Cheque type in api.ts.",
+    "create_operation does not copy observacao from incoming cheques into the enriched Cheque() (server.py:236-244). If the new comprovante UI relies on per-cheque observacao being persisted, this field is currently dropped on POST /api/operations. Minor — main agent should confirm whether per-cheque observacao should round-trip.",
+    "dashboard endpoint returns 30 keys (>25 required). All keys match what the frontend Painel screen reads."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration7_credfacil.py (new — 14 tests covering rebrand + full comprovante + dashboard/devedores/dividas/movimentos flows)"
+  ],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "not tested (scope=backend only)"},
+  "seed_data_creation": "Created and cleaned up: 1 client (TEST_CredFacil Cliente), 1 operation with 3 cheques, 1 empréstimo, 3 movimentos. All deleted in test_cleanup.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend public URL works via EXPO_PUBLIC_BACKEND_URL env var (not EXPO_BACKEND_URL). The simple-interest formula for 5% mensal: juros = valor * 0.05 * (dias/30). Per-cheque observacao field is in the Pydantic Cheque model but is NOT copied through create_operation's enrichment loop (server.py:236-244) — keep an eye on it if the UI starts persisting per-cheque notes.",
+  "rca_of_issue": "N/A — no bug to RCA. This iteration was rebrand + new UI screen verification; backend behavior unchanged except API root message string. All endpoints behaved as expected."
+}

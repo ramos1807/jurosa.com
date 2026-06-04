@@ -1,4 +1,4 @@
-// Thin API wrapper for the JUROS backend.
+// Thin API wrapper for the CredFácil backend.
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 
@@ -15,6 +15,7 @@ const handle = async (res: Response) => {
 export type Cheque = {
   numero?: string;
   banco?: string;
+  observacao?: string;
   valor: number;
   vencimento: string;
   dias?: number;
@@ -22,6 +23,7 @@ export type Cheque = {
   liquido?: number;
   recebido?: boolean;
   data_recebimento?: string | null;
+  juros_pago?: number;
 };
 
 export type Client = {

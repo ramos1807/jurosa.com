@@ -61,7 +61,7 @@ export default function EmprestimoDetalhe() {
     }
   };
 
-  const onToggleStatus = async () => {
+  const toggleStatus = async () => {
     if (!emp) return;
     setActing(true);
     try {
@@ -72,6 +72,40 @@ export default function EmprestimoDetalhe() {
     } finally {
       setActing(false);
     }
+  };
+
+  const [showEdit, setShowEdit] = useState(false);
+  const [eValor, setEValor] = useState("");
+  const [eTaxa, setETaxa] = useState("");
+  const [ePrazo, setEPrazo] = useState("");
+  const [eDataEmp, setEDataEmp] = useState("");
+  const [eDataVenc, setEDataVenc] = useState("");
+  const [eSaving, setESaving] = useState(false);
+  const openEdit = () => {
+    if (!emp) return;
+    setEValor(formatCurrencyInput(String(Math.round(emp.valor_principal * 100))));
+    setETaxa(emp.taxa.toFixed(2).replace(".", ","));
+    setEPrazo(String(emp.prazo_dias));
+    setEDataEmp(isoToBrDate(emp.data_emprestimo));
+    setEDataVenc(isoToBrDate(emp.data_vencimento));
+    setShowEdit(true);
+  };
+  const saveEdit = async () => {
+    if (!emp) return;
+    const body: any = {};
+    const v = parseBRL(eValor); if (v) body.valor_principal = v;
+    const t = parseFloat(eTaxa.replace(",", ".")); if (Number.isFinite(t)) body.taxa = t;
+    const p = parseInt(ePrazo, 10); if (Number.isFinite(p)) body.prazo_dias = p;
+    const de = brDateToISO(eDataEmp); if (de) body.data_emprestimo = de;
+    const dv = brDateToISO(eDataVenc); if (dv) body.data_vencimento = dv;
+    setESaving(true);
+    try {
+      const next = await api.editEmprestimo(emp.id, body);
+      setEmp(next);
+      setShowEdit(false);
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally { setESaving(false); }
   };
 
   const onReceberJuros = () => {
@@ -143,7 +177,7 @@ export default function EmprestimoDetalhe() {
         </TouchableOpacity>
         <Text style={styles.topTitle}>Empréstimo</Text>
         <View style={{ flexDirection: "row" }}>
-          <TouchableOpacity onPress={() => Alert.alert("Editar empréstimo", "Em breve! Por enquanto use 'Receber só os juros' para rolar, ou exclua e crie outro.")} style={styles.iconBtn} testID="btn-edit-emp">
+          <TouchableOpacity onPress={openEdit} style={styles.iconBtn} testID="btn-edit-emp">
             <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
           <TouchableOpacity onPress={onShare} style={styles.iconBtn} testID="btn-share-emp">
@@ -285,6 +319,47 @@ export default function EmprestimoDetalhe() {
           )}
         </TouchableOpacity>
       </View>
+
+      <Modal visible={showEdit} animationType="slide" transparent onRequestClose={() => setShowEdit(false)}>
+        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowEdit(false)} />
+          <View style={styles.editSheet}>
+            <View style={styles.drag} />
+            <Text style={styles.editTitle}>Editar Empréstimo</Text>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={styles.editLabel}>Valor (principal)</Text>
+              <View style={{ position: "relative", justifyContent: "center" }}>
+                <Text style={styles.prefix}>R$</Text>
+                <TextInput style={[styles.editInput, { paddingLeft: 36 }]} value={eValor} onChangeText={(t) => setEValor(formatCurrencyInput(t))} keyboardType="numeric" placeholder="0,00" placeholderTextColor={colors.textTertiary} testID="edit-valor" />
+              </View>
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editLabel}>Taxa (%)</Text>
+                  <TextInput style={styles.editInput} value={eTaxa} onChangeText={setETaxa} keyboardType="decimal-pad" placeholder="5,00" placeholderTextColor={colors.textTertiary} testID="edit-taxa" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editLabel}>Prazo (dias)</Text>
+                  <TextInput style={styles.editInput} value={ePrazo} onChangeText={(t) => setEPrazo(t.replace(/\D/g, ""))} keyboardType="numeric" placeholder="30" placeholderTextColor={colors.textTertiary} testID="edit-prazo" />
+                </View>
+              </View>
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editLabel}>Data empréstimo</Text>
+                  <TextInput style={styles.editInput} value={eDataEmp} onChangeText={(t) => setEDataEmp(formatDateInput(t))} keyboardType="numeric" placeholder="DD/MM/AAAA" placeholderTextColor={colors.textTertiary} testID="edit-data-emp" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.editLabel}>Data vencimento</Text>
+                  <TextInput style={styles.editInput} value={eDataVenc} onChangeText={(t) => setEDataVenc(formatDateInput(t))} keyboardType="numeric" placeholder="DD/MM/AAAA" placeholderTextColor={colors.textTertiary} testID="edit-data-venc" />
+                </View>
+              </View>
+              <Text style={styles.editHint}>Se você editar a data de vencimento manualmente, ela vai sobrepor o cálculo automático (prazo).</Text>
+              <TouchableOpacity style={[styles.saveEditBtn, eSaving && { opacity: 0.6 }]} onPress={saveEdit} disabled={eSaving} testID="edit-salvar">
+                {eSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Salvar alterações</Text>}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -362,6 +437,15 @@ const styles = StyleSheet.create({
   pgRow: { flexDirection: "row", alignItems: "center", paddingVertical: 8, borderBottomColor: colors.border, borderBottomWidth: 1, gap: 12 },
   pgValor: { color: colors.primary, fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
   pgData: { color: colors.textTertiary, fontSize: 11, fontFamily: "monospace", marginTop: 2 },
+  editSheet: { backgroundColor: colors.surface, borderTopColor: colors.border, borderTopWidth: 1, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl, paddingBottom: space.xxl, maxHeight: "85%" },
+  drag: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center", marginBottom: space.lg },
+  editTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "700", marginBottom: space.lg },
+  editLabel: { color: colors.textSecondary, fontSize: 12, marginTop: 10, marginBottom: 6 },
+  editInput: { backgroundColor: colors.inputBg, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 12, color: colors.textPrimary, fontSize: 15, fontFamily: "monospace" },
+  prefix: { position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 },
+  editHint: { color: colors.textTertiary, fontSize: 11, marginTop: 10, fontStyle: "italic" },
+  saveEditBtn: { marginTop: space.lg, backgroundColor: colors.primary, paddingVertical: 14, borderRadius: radius.md, alignItems: "center" },
+  saveEditBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
   footer: {
     position: "absolute",
     left: 0,

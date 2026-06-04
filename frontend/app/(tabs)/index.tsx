@@ -88,7 +88,7 @@ export default function Dashboard() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />}
       >
         <View style={s.header}>
-          <Text style={s.eyebrow}>JUROS · PAINEL</Text>
+          <Text style={s.eyebrow}>CREDFÁCIL · PAINEL</Text>
           <Text style={s.h1}>Painel</Text>
         </View>
 
@@ -165,6 +165,24 @@ export default function Dashboard() {
               <Text style={s.eyebrowSmall}>DÍVIDAS PAGAS</Text>
               <Text style={[s.devValue, { color: colors.primary }]}>Ver histórico</Text>
               <Text style={s.hint}>Cheques recebidos + empréstimos quitados</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          </TouchableOpacity>
+
+          {/* Relatório */}
+          <TouchableOpacity
+            style={[s.devCard, { borderColor: "rgba(16,185,129,0.25)" }]}
+            onPress={() => router.push("/relatorio")}
+            testID="dash-relatorio-card"
+            activeOpacity={0.8}
+          >
+            <View style={[s.devIcon, { backgroundColor: "rgba(16,185,129,0.12)" }]}>
+              <Ionicons name="document-text" size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.eyebrowSmall}>RELATÓRIO</Text>
+              <Text style={[s.devValue, { color: colors.primary }]}>Ver resumo completo</Text>
+              <Text style={s.hint}>Compartilhe por WhatsApp ou outros apps</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>

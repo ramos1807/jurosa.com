@@ -659,7 +659,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     width: "100%",
   },
-  bigPrefix: { position: "absolute", left: 10, color: colors.textTertiary, fontSize: 12, fontWeight: "600", zIndex: 1 },
   suffix: { position: "absolute", right: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600" },
   clientRow: {
     flexDirection: "row",

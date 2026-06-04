@@ -156,7 +156,7 @@ def calcular_juros(valor: float, dias: int, taxa: float, tipo_juros: str, period
 # ---------- Routes ----------
 @api_router.get("/")
 async def root():
-    return {"message": "JUROS API"}
+    return {"message": "CredFácil API"}
 
 
 # Clients
@@ -477,6 +477,8 @@ class EmprestimoEdit(BaseModel):
     tipo_juros: Optional[Literal["simples", "composto"]] = None
     despesa: Optional[float] = None
     observacoes: Optional[str] = None
+    data_emprestimo: Optional[str] = None
+    data_vencimento: Optional[str] = None
 
 
 @api_router.patch("/emprestimos/{eid}", response_model=Emprestimo)
@@ -491,7 +493,8 @@ async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
     periodo = body.get("periodo_taxa", row["periodo_taxa"])
     tipo = body.get("tipo_juros", row["tipo_juros"])
     juros = calcular_juros(principal, prazo, taxa, tipo, periodo)
-    base = _parse_date(row["data_emprestimo"])
+    base_str = body.get("data_emprestimo", row["data_emprestimo"])
+    base = _parse_date(base_str)
     body["valor_principal"] = round(principal, 2)
     body["taxa"] = taxa
     body["prazo_dias"] = prazo
@@ -499,7 +502,12 @@ async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
     body["tipo_juros"] = tipo
     body["juros_total"] = juros
     body["valor_total"] = round(principal + juros, 2)
-    body["data_vencimento"] = (base + timedelta(days=prazo)).isoformat()
+    body["data_emprestimo"] = base.isoformat()
+    # Se a data_vencimento foi enviada manualmente, usa ela; senão calcula
+    if "data_vencimento" in body and body["data_vencimento"]:
+        body["data_vencimento"] = _parse_date(body["data_vencimento"]).isoformat()
+    else:
+        body["data_vencimento"] = (base + timedelta(days=prazo)).isoformat()
     if "despesa" in body and body["despesa"] is not None:
         body["despesa"] = round(body["despesa"], 2)
     await db.emprestimos.update_one({"id": eid}, {"$set": body})

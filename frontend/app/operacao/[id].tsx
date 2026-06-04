@@ -8,12 +8,16 @@ import {
   ActivityIndicator,
   Share,
   Alert,
+  Linking,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 
-import { api, Operacao } from "@/src/lib/api";
+import { api, Client, Operacao } from "@/src/lib/api";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
@@ -21,49 +25,180 @@ export default function OperacaoDetalhe() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [op, setOp] = useState<Operacao | null>(null);
+  const [cliente, setCliente] = useState<Client | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!id) return;
-    api
-      .getOperation(id)
-      .then(setOp)
-      .catch((e) => Alert.alert("Erro", e?.message ?? "Falha"))
-      .finally(() => setLoading(false));
+    (async () => {
+      try {
+        const o = await api.getOperation(id);
+        setOp(o);
+        if (o.client_id) {
+          const list = await api.listClients();
+          const found = list.find((c) => c.id === o.client_id) || null;
+          setCliente(found);
+        }
+      } catch (e: any) {
+        Alert.alert("Erro", e?.message ?? "Falha");
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, [id]);
 
-  const buildReceipt = (o: Operacao): string => {
+  // Texto formatado conforme o modelo solicitado
+  const buildReceiptText = (o: Operacao): string => {
     const lines: string[] = [];
-    lines.push("=== RECIBO DE OPERAÇÃO ===");
-    lines.push(`Cliente: ${o.client_name || "—"}`);
-    lines.push(`Data: ${isoToBrDate(o.data_operacao)}`);
-    lines.push(
-      `Juros: ${o.tipo_juros} · Taxa: ${o.taxa.toFixed(2).replace(".", ",")}% ${o.periodo_taxa === "mensal" ? "a.m." : "a.d."}`,
-    );
+    lines.push("*CredFácil*");
+    lines.push("Resumo da Troca de Cheques");
     lines.push("");
-    lines.push("CHEQUES:");
+    lines.push(`Cliente: ${o.client_name || "—"}`);
+    lines.push(`Quantidade de cheques: ${o.cheques.length}`);
+    lines.push(`Valor total dos cheques: ${formatBRL(o.total_bruto)}`);
+    lines.push(
+      `Taxa aplicada: ${o.taxa.toFixed(2).replace(".", ",")}% ${o.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}`,
+    );
+    lines.push(`Juros/Desconto: ${formatBRL(o.total_juros)}`);
+    lines.push(`Valor líquido recebido: ${formatBRL(o.total_liquido)}`);
+    lines.push(`Data da operação: ${isoToBrDate(o.data_operacao)}`);
+    lines.push("");
+    lines.push("Obrigado pela preferência.");
+    lines.push("");
+    lines.push("Detalhamento dos cheques com desconto aplicado:");
     o.cheques.forEach((c, i) => {
       lines.push(
-        `  ${i + 1}. ${c.numero || "-"} ${c.banco ? `(${c.banco})` : ""} | Venc ${isoToBrDate(c.vencimento)} | ${c.dias}d | ${formatBRL(c.valor)} - ${formatBRL(c.juros || 0)} = ${formatBRL(c.liquido || 0)}`,
+        `Cheque ${i + 1}: ${formatBRL(c.valor)} → Juros: ${formatBRL(c.juros || 0)} → Prazo: ${c.dias || 0} dias → Valor líquido: ${formatBRL(c.liquido || 0)}`,
       );
     });
-    lines.push("");
-    lines.push(`Bruto:    ${formatBRL(o.total_bruto)}`);
-    lines.push(`Juros:    ${formatBRL(o.total_juros)}`);
-    lines.push(`Líquido:  ${formatBRL(o.total_liquido)}`);
-    if (o.observacoes) {
-      lines.push("");
-      lines.push(`Obs: ${o.observacoes}`);
-    }
     return lines.join("\n");
   };
 
-  const onShare = async () => {
+  // HTML formatado para PDF
+  const buildReceiptHTML = (o: Operacao): string => {
+    const linhasCheques = o.cheques
+      .map(
+        (c, i) =>
+          `<tr>
+            <td>${i + 1}</td>
+            <td>${formatBRL(c.valor)}</td>
+            <td>${formatBRL(c.juros || 0)}</td>
+            <td>${c.dias || 0} dias</td>
+            <td>${isoToBrDate(c.vencimento)}</td>
+            <td><strong>${formatBRL(c.liquido || 0)}</strong></td>
+          </tr>`,
+      )
+      .join("");
+    return `
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Recibo CredFácil</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
+  .brand { text-align: center; margin-bottom: 4px; }
+  .brand h1 { color: #10B981; margin: 0; font-size: 28px; letter-spacing: -0.5px; }
+  .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 0 0 18px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 14px 0; }
+  .grid div { font-size: 14px; }
+  .grid b { color: #0f172a; }
+  .grid .v { color: #475569; }
+  .total { background: #ECFDF5; border: 1px solid #10B981; border-radius: 10px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  .total .lbl { color: #064E3B; font-weight: 600; }
+  .total .val { color: #047857; font-size: 22px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  h2 { font-size: 14px; letter-spacing: 1px; color: #334155; margin: 8px 0 8px; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e2e8f0; }
+  th { background: #F1F5F9; color: #334155; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .thanks { margin-top: 28px; color: #475569; text-align: center; font-style: italic; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <h1>CredFácil</h1>
+    <p>Resumo da Troca de Cheques</p>
+  </div>
+
+  <div class="grid">
+    <div><b>Cliente</b><br/><span class="v">${o.client_name || "—"}</span></div>
+    <div><b>Data da operação</b><br/><span class="v">${isoToBrDate(o.data_operacao)}</span></div>
+    <div><b>Quantidade de cheques</b><br/><span class="v">${o.cheques.length}</span></div>
+    <div><b>Taxa aplicada</b><br/><span class="v">${o.taxa.toFixed(2).replace(".", ",")}% ${o.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}</span></div>
+    <div><b>Valor total dos cheques</b><br/><span class="v">${formatBRL(o.total_bruto)}</span></div>
+    <div><b>Juros / Desconto</b><br/><span class="v">${formatBRL(o.total_juros)}</span></div>
+  </div>
+
+  <div class="total">
+    <span class="lbl">Valor líquido recebido</span>
+    <span class="val">${formatBRL(o.total_liquido)}</span>
+  </div>
+
+  <h2>Detalhamento dos cheques</h2>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Valor</th><th>Juros</th><th>Prazo</th><th>Vencimento</th><th>Líquido</th></tr>
+    </thead>
+    <tbody>${linhasCheques}</tbody>
+  </table>
+
+  <p class="thanks">Obrigado pela preferência.</p>
+</body>
+</html>`;
+  };
+
+  const onShareGeneric = async () => {
     if (!op) return;
     try {
-      await Share.share({ message: buildReceipt(op) });
+      await Share.share({ message: buildReceiptText(op) });
     } catch (e) {
       console.warn(e);
+    }
+  };
+
+  const onShareWhatsApp = async () => {
+    if (!op) return;
+    const text = buildReceiptText(op);
+    const tel = (cliente?.telefone || "").replace(/\D/g, "");
+    const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
+    const msg = encodeURIComponent(text);
+    const url = full ? `https://wa.me/${full}?text=${msg}` : `https://wa.me/?text=${msg}`;
+    try {
+      const ok = await Linking.canOpenURL(url);
+      if (!ok) throw new Error("WhatsApp não instalado");
+      await Linking.openURL(url);
+    } catch (e: any) {
+      // fallback share
+      try {
+        await Share.share({ message: text });
+      } catch {
+        Alert.alert("Erro", e?.message ?? "Não foi possível abrir o WhatsApp.");
+      }
+    }
+  };
+
+  const onGeneratePDF = async () => {
+    if (!op) return;
+    try {
+      const { uri } = await Print.printToFileAsync({ html: buildReceiptHTML(op) });
+      if (Platform.OS === "web") {
+        // Em web, expo-print baixa direto
+        return;
+      }
+      const can = await Sharing.isAvailableAsync();
+      if (can) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          dialogTitle: "Compartilhar Recibo",
+          UTI: "com.adobe.pdf",
+        });
+      } else {
+        Alert.alert("PDF salvo", uri);
+      }
+    } catch (e: any) {
+      Alert.alert("Erro ao gerar PDF", e?.message ?? "Falha");
     }
   };
 
@@ -135,6 +270,8 @@ export default function OperacaoDetalhe() {
     );
   }
 
+  const taxaStr = `${op.taxa.toFixed(2).replace(".", ",")}% ${op.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}`;
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.topBar}>
@@ -142,49 +279,60 @@ export default function OperacaoDetalhe() {
           <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Recibo</Text>
-        <TouchableOpacity onPress={onShare} style={styles.iconBtn} testID="btn-share">
+        <TouchableOpacity onPress={onShareGeneric} style={styles.iconBtn} testID="btn-share">
           <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}>
+        {/* Brand card */}
+        <View style={styles.brandCard}>
+          <Text style={styles.brandName}>CredFácil</Text>
+          <Text style={styles.brandSub}>Resumo da Troca de Cheques</Text>
+        </View>
+
+        {/* Dados principais (igual ao modelo do cliente) */}
+        <View style={styles.card}>
+          <Row label="Cliente" value={op.client_name || "—"} />
+          <Row label="Quantidade de cheques" value={String(op.cheques.length)} mono />
+          <Row label="Valor total dos cheques" value={formatBRL(op.total_bruto)} mono />
+          <Row label="Taxa aplicada" value={taxaStr} mono />
+          <Row label="Juros / Desconto" value={formatBRL(op.total_juros)} mono danger />
+          <Row label="Data da operação" value={isoToBrDate(op.data_operacao)} mono last />
+        </View>
+
+        {/* Valor líquido em destaque */}
         <View style={styles.heroCard}>
-          <Text style={styles.heroEyebrow}>TOTAL LÍQUIDO</Text>
+          <Text style={styles.heroEyebrow}>VALOR LÍQUIDO RECEBIDO</Text>
           <Text style={styles.heroValue} testID="detail-liquido">
             {formatBRL(op.total_liquido)}
           </Text>
-          <View style={styles.heroRow}>
-            <View>
-              <Text style={styles.heroLabel}>Bruto</Text>
-              <Text style={styles.heroSmall}>{formatBRL(op.total_bruto)}</Text>
-            </View>
-            <View>
-              <Text style={styles.heroLabel}>Juros</Text>
-              <Text style={[styles.heroSmall, { color: colors.danger }]}>
-                {formatBRL(op.total_juros)}
-              </Text>
-            </View>
-            <View>
-              <Text style={styles.heroLabel}>Dias médios</Text>
-              <Text style={styles.heroSmall}>{op.dias_medio}</Text>
-            </View>
-          </View>
+          <Text style={styles.heroThanks}>Obrigado pela preferência.</Text>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.section}>DADOS DA OPERAÇÃO</Text>
-          <Row label="Cliente" value={op.client_name || "—"} />
-          <Row label="Data" value={isoToBrDate(op.data_operacao)} mono />
-          <Row label="Tipo de juros" value={op.tipo_juros === "simples" ? "Simples" : "Composto"} />
-          <Row
-            label="Taxa"
-            value={`${op.taxa.toFixed(2).replace(".", ",")}% ${op.periodo_taxa === "mensal" ? "a.m." : "a.d."}`}
-            mono
-          />
+        {/* Botões de compartilhar */}
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.whatsBtn]}
+            onPress={onShareWhatsApp}
+            testID="btn-whatsapp"
+          >
+            <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
+            <Text style={styles.whatsText}>WhatsApp</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.pdfBtn]}
+            onPress={onGeneratePDF}
+            testID="btn-pdf"
+          >
+            <Ionicons name="document-text-outline" size={18} color={colors.textPrimary} />
+            <Text style={styles.pdfText}>Gerar PDF</Text>
+          </TouchableOpacity>
         </View>
 
+        {/* Detalhamento dos cheques */}
         <View style={styles.card}>
-          <Text style={styles.section}>CHEQUES</Text>
+          <Text style={styles.section}>DETALHAMENTO DOS CHEQUES</Text>
           {op.cheques.map((c, i) => (
             <View key={i} style={styles.chequeRow} testID={`detail-cheque-${i}`}>
               <View style={[styles.chequeIndex, c.recebido && { backgroundColor: "rgba(16,185,129,0.25)" }]}>
@@ -197,8 +345,8 @@ export default function OperacaoDetalhe() {
               <View style={{ flex: 1 }}>
                 <View style={styles.chequeTitleRow}>
                   <Text style={styles.chequeTitle}>
-                    {c.numero || "-"}
-                    {c.banco ? ` · ${c.banco}` : ""}
+                    Cheque {i + 1}
+                    {c.observacao ? ` · ${c.observacao}` : ""}
                   </Text>
                   {c.recebido && (
                     <View style={styles.recebidoBadge}>
@@ -270,11 +418,31 @@ export default function OperacaoDetalhe() {
   );
 }
 
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Row({
+  label,
+  value,
+  mono,
+  danger,
+  last,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  danger?: boolean;
+  last?: boolean;
+}) {
   return (
-    <View style={styles.rowKV}>
+    <View style={[styles.rowKV, last && { borderBottomWidth: 0 }]}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, mono && { fontFamily: "monospace" }]}>{value}</Text>
+      <Text
+        style={[
+          styles.rowValue,
+          mono && { fontFamily: "monospace" },
+          danger && { color: colors.danger },
+        ]}
+      >
+        {value}
+      </Text>
     </View>
   );
 }
@@ -290,13 +458,36 @@ const styles = StyleSheet.create({
   },
   iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   topTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },
-  heroCard: {
+  brandCard: {
+    alignItems: "center",
+    paddingVertical: space.lg,
+    paddingHorizontal: space.lg,
     backgroundColor: colors.surface,
     borderColor: "rgba(16,185,129,0.3)",
     borderWidth: 1,
     borderRadius: radius.xl,
+    marginBottom: space.md,
+  },
+  brandName: {
+    color: colors.primary,
+    fontSize: 28,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  brandSub: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    marginTop: 4,
+    letterSpacing: 0.3,
+  },
+  heroCard: {
+    backgroundColor: colors.surface,
+    borderColor: "rgba(16,185,129,0.4)",
+    borderWidth: 1,
+    borderRadius: radius.xl,
     padding: space.xl,
     marginBottom: space.md,
+    alignItems: "center",
   },
   heroEyebrow: {
     color: colors.textTertiary,
@@ -307,31 +498,38 @@ const styles = StyleSheet.create({
   heroValue: {
     color: colors.primary,
     fontFamily: "monospace",
-    fontSize: 34,
-    fontWeight: "700",
+    fontSize: 28,
+    fontWeight: "800",
     marginTop: 6,
   },
-  heroRow: {
+  heroThanks: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 10,
+    fontStyle: "italic",
+  },
+  actionsRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: space.lg,
-    paddingTop: space.lg,
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
+    gap: 10,
+    marginBottom: space.md,
   },
-  heroLabel: {
-    color: colors.textTertiary,
-    fontSize: 10,
-    letterSpacing: 1,
-    textTransform: "uppercase",
+  actionBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: radius.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
   },
-  heroSmall: {
-    color: colors.textPrimary,
-    fontFamily: "monospace",
-    fontSize: 14,
-    fontWeight: "700",
-    marginTop: 2,
+  whatsBtn: { backgroundColor: "#25D366" },
+  whatsText: { color: "#0a0a0a", fontWeight: "700", fontSize: 14 },
+  pdfBtn: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
   },
+  pdfText: { color: colors.textPrimary, fontWeight: "700", fontSize: 14 },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -350,12 +548,19 @@ const styles = StyleSheet.create({
   rowKV: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingVertical: 8,
+    alignItems: "center",
+    paddingVertical: 9,
     borderBottomColor: colors.border,
     borderBottomWidth: 1,
+    gap: 12,
   },
-  rowLabel: { color: colors.textSecondary, fontSize: 13 },
-  rowValue: { color: colors.textPrimary, fontSize: 13, fontWeight: "600" },
+  rowLabel: { color: colors.textSecondary, fontSize: 13, flexShrink: 1 },
+  rowValue: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: "700",
+    textAlign: "right",
+  },
   chequeRow: { flexDirection: "row", gap: 12, paddingVertical: 10 },
   chequeTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   recebidoBadge: {
@@ -409,7 +614,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   chequeIndexText: { color: colors.primary, fontSize: 12, fontWeight: "700" },
-  chequeTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "600" },
+  chequeTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   chequeMeta: { color: colors.textTertiary, fontSize: 11, fontFamily: "monospace", marginTop: 2 },
   chequeValues: { flexDirection: "row", gap: 10, marginTop: 6, flexWrap: "wrap" },
   chequeValor: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 13, fontWeight: "600" },
