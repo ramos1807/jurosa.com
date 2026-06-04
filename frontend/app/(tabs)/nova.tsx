@@ -121,6 +121,29 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
     api.listClients().then(setClientes).catch(() => {});
   }, []);
 
+  // Função robusta de normalização: remove acentos, caixa baixa, trim
+  const normalize = (s: string) =>
+    (s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+
+  const clientesFiltrados = useMemo(() => {
+    const q = normalize(clienteNome);
+    if (!q) return clientes;
+    return clientes.filter((c) => {
+      const nome = normalize(c.nome);
+      const cpf = (c.cpf || "").replace(/\D/g, "");
+      const tel = (c.telefone || "").replace(/\D/g, "");
+      const qDigits = q.replace(/\D/g, "");
+      return (
+        nome.includes(q) ||
+        (qDigits && (cpf.includes(qDigits) || tel.includes(qDigits)))
+      );
+    });
+  }, [clienteNome, clientes]);
+
   const taxaNum = useMemo(() => {
     const v = taxaText.replace(",", ".");
     const n = parseFloat(v);
@@ -454,58 +477,49 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
                 />
               </TouchableOpacity>
             </View>
-            {showClientPicker && (() => {
-              const q = clienteNome.trim().toLowerCase();
-              const norm = (s: string) => (s || "").toLowerCase();
-              const filtered = q
-                ? clientes.filter(
-                    (c) =>
-                      norm(c.nome).includes(q) ||
-                      norm(c.cpf || "").includes(q) ||
-                      norm(c.telefone || "").includes(q),
-                  )
-                : clientes;
-              if (filtered.length === 0) {
-                return (
-                  <View style={styles.clientList}>
-                    <Text style={styles.clientEmpty}>
-                      Nenhum cliente encontrado. Continue digitando o nome para criar um novo.
+            {showClientPicker && (
+              <View style={styles.clientList}>
+                {clientesFiltrados.length === 0 ? (
+                  <Text style={styles.clientEmpty}>
+                    Nenhum cliente encontrado com "{clienteNome}". Continue digitando o nome completo para cadastrar um novo.
+                  </Text>
+                ) : (
+                  <>
+                    <Text style={styles.clientCount}>
+                      {clientesFiltrados.length} cliente(s)
+                      {clienteNome.trim() ? ` · filtro: "${clienteNome}"` : ""}
                     </Text>
-                  </View>
-                );
-              }
-              return (
-                <View style={styles.clientList}>
-                  {filtered.slice(0, 8).map((c) => (
-                    <TouchableOpacity
-                      key={c.id}
-                      style={styles.clientItem}
-                      onPress={() => {
-                        setClienteNome(c.nome);
-                        setClienteId(c.id);
-                        setShowClientPicker(false);
-                      }}
-                      testID={`pick-cliente-${c.id}`}
-                    >
-                      <View style={styles.clientItemAvatar}>
-                        <Text style={styles.clientItemAvatarText}>
-                          {(c.nome || "?").charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.clientName}>{c.nome}</Text>
-                        {(c.cpf || c.telefone) && (
-                          <Text style={styles.clientCpf}>
-                            {[c.cpf, c.telefone].filter(Boolean).join(" · ")}
+                    {clientesFiltrados.slice(0, 8).map((c) => (
+                      <TouchableOpacity
+                        key={c.id}
+                        style={styles.clientItem}
+                        onPress={() => {
+                          setClienteNome(c.nome);
+                          setClienteId(c.id);
+                          setShowClientPicker(false);
+                        }}
+                        testID={`pick-cliente-${c.id}`}
+                      >
+                        <View style={styles.clientItemAvatar}>
+                          <Text style={styles.clientItemAvatarText}>
+                            {(c.nome || "?").charAt(0).toUpperCase()}
                           </Text>
-                        )}
-                      </View>
-                      <Ionicons name="checkmark-circle-outline" size={18} color={colors.textTertiary} />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              );
-            })()}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.clientName}>{c.nome}</Text>
+                          {(c.cpf || c.telefone) && (
+                            <Text style={styles.clientCpf}>
+                              {[c.cpf, c.telefone].filter(Boolean).join(" · ")}
+                            </Text>
+                          )}
+                        </View>
+                        <Ionicons name="checkmark-circle-outline" size={18} color={colors.textTertiary} />
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
+              </View>
+            )}
           </View>
 
           {/* Parâmetros */}
@@ -955,6 +969,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     padding: 12,
     fontStyle: "italic",
+  },
+  clientCount: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 4,
+    textTransform: "uppercase",
   },
   clientName: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
   clientCpf: { color: colors.textTertiary, fontSize: 12, fontFamily: "monospace", marginTop: 2 },
