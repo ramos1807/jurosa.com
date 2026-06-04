@@ -211,8 +211,8 @@ export default function Dashboard() {
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
 
-          {/* Painel Admin (somente dono) */}
-          {user?.is_admin && (
+          {/* Painel Admin / Plano — desativados no modo free. Pra reativar, troque BILLING_UI=true. */}
+          {false && user?.is_admin && (
             <TouchableOpacity
               style={[s.devCard, { borderColor: "rgba(245,158,11,0.4)" }]}
               onPress={() => router.push("/admin")}
@@ -231,7 +231,7 @@ export default function Dashboard() {
             </TouchableOpacity>
           )}
 
-          {/* Plano / Pagamento */}
+          {false && (
           <TouchableOpacity
             style={[s.devCard, { borderColor: "rgba(16,185,129,0.3)" }]}
             onPress={() => router.push("/plano")}
@@ -254,6 +254,7 @@ export default function Dashboard() {
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
+          )}
 
           {/* Despesas (cadastro com vencimento e botão pago) */}
           <TouchableOpacity

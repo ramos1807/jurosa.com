@@ -61,7 +61,12 @@ api_router.include_router(billing_router)
 
 def _ensure_write(u: dict):
     """Bloqueia ações de escrita quando o plano expirou (trial OU pago).
-    Modo só leitura — usuário pode visualizar tudo mas não pode criar/editar."""
+    Modo só leitura — usuário pode visualizar tudo mas não pode criar/editar.
+
+    ⚠️ FREE MODE: enquanto BILLING_ENABLED=false no .env, todos os usuários
+    podem escrever sem restrição (modo de teste/free)."""
+    if os.environ.get("BILLING_ENABLED", "false").lower() not in ("true", "1", "yes"):
+        return
     if not can_user_write(u):
         raise HTTPException(
             status_code=402,

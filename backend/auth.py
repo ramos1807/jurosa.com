@@ -32,7 +32,7 @@ EMERGENT_OAUTH_SESSION_URL = (
     "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
 )
 
-TRIAL_DAYS = 7  # default trial period for new users
+TRIAL_DAYS = 3650  # FREE MODE: 10 anos de "trial" enquanto o app é gratuito
 
 
 # ---------- Models ----------
