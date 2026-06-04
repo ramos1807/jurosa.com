@@ -424,11 +424,7 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
           {/* Cliente */}
           <View style={styles.card}>
             <Text style={styles.section}>CLIENTE</Text>
-            <TouchableOpacity
-              style={styles.clientRow}
-              onPress={() => setShowClientPicker((v) => !v)}
-              testID="select-cliente"
-            >
+            <View style={styles.clientRow}>
               <Ionicons name="person-circle-outline" size={22} color={colors.textSecondary} />
               <TextInput
                 style={styles.clientInput}
@@ -436,22 +432,28 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
                 onChangeText={(t) => {
                   setClienteNome(t);
                   setClienteId(null);
-                  // Abre as sugestões automaticamente quando o usuário começa a digitar
-                  if (t.trim().length > 0) setShowClientPicker(true);
+                  // Mantém o picker aberto enquanto digita
+                  setShowClientPicker(true);
                 }}
-                onFocus={() => {
-                  if (clientes.length > 0) setShowClientPicker(true);
-                }}
+                onFocus={() => setShowClientPicker(true)}
                 placeholder="Digite o nome do cliente..."
                 placeholderTextColor={colors.textTertiary}
+                autoCorrect={false}
+                autoCapitalize="words"
                 testID="input-cliente-nome"
               />
-              <Ionicons
-                name={showClientPicker ? "chevron-up" : "chevron-down"}
-                size={18}
-                color={colors.textTertiary}
-              />
-            </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setShowClientPicker((v) => !v)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                testID="select-cliente"
+              >
+                <Ionicons
+                  name={showClientPicker ? "chevron-up" : "chevron-down"}
+                  size={18}
+                  color={colors.textTertiary}
+                />
+              </TouchableOpacity>
+            </View>
             {showClientPicker && (() => {
               const q = clienteNome.trim().toLowerCase();
               const norm = (s: string) => (s || "").toLowerCase();
