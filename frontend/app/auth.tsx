@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   TextInput,
   TouchableOpacity,
@@ -110,10 +111,11 @@ export default function AuthScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={s.brand}>
-            <View style={s.logo}>
-              <Ionicons name="wallet" size={32} color={colors.primary} />
-            </View>
-            <Text style={s.title}>CredFácil</Text>
+            <Image
+              source={require("../assets/images/credfacil-logo.png")}
+              style={s.logoImg}
+              resizeMode="contain"
+            />
             <Text style={s.tagline}>Controle de cheques e empréstimos</Text>
           </View>
 
@@ -255,6 +257,7 @@ export default function AuthScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   brand: { alignItems: "center", marginBottom: space.xl },
+  logoImg: { width: 180, height: 180, marginBottom: 8 },
   logo: {
     width: 64,
     height: 64,
