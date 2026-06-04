@@ -164,6 +164,7 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
   const [periodoTaxa, setPeriodoTaxa] = useState<"mensal" | "diaria">("mensal");
   const [prazoText, setPrazoText] = useState("30");
   const [dataText, setDataText] = useState(isoToBrDate(todayISO()));
+  const [vencText, setVencText] = useState("");
   const [despesaText, setDespesaText] = useState("");
   const [obs, setObs] = useState("");
 
@@ -189,6 +190,30 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
   const prazo = useMemo(() => parseInt(prazoText || "0", 10), [prazoText]);
   const despesa = useMemo(() => parseBRL(despesaText), [despesaText]);
   const dataISO = useMemo(() => brDateToISO(dataText) ?? todayISO(), [dataText]);
+
+  // Calcula vencimento automaticamente quando prazo ou data mudam
+  useEffect(() => {
+    if (prazo > 0) {
+      const base = new Date(`${dataISO}T00:00:00`);
+      base.setDate(base.getDate() + prazo);
+      const iso = base.toISOString().slice(0, 10);
+      const br = isoToBrDate(iso);
+      if (br !== vencText) setVencText(br);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prazo, dataISO]);
+
+  // Quando o usuário edita o vencimento manualmente, recalcula o prazo
+  const handleVencChange = (raw: string) => {
+    const t = formatDateInput(raw);
+    setVencText(t);
+    const isoV = brDateToISO(t);
+    if (!isoV) return;
+    const base = new Date(`${dataISO}T00:00:00`);
+    const v = new Date(`${isoV}T00:00:00`);
+    const diff = Math.round((v.getTime() - base.getTime()) / 86400000);
+    if (diff > 0 && diff !== prazo) setPrazoText(String(diff));
+  };
 
   useEffect(() => {
     if (!valor || !taxa || !prazo) {
@@ -313,6 +338,18 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
 
           <View style={styles.rowFields}>
             <View style={{ flex: 1 }}>
+              <Text style={styles.fieldLabel}>Data do empréstimo</Text>
+              <TextInput
+                style={styles.input}
+                value={dataText}
+                onChangeText={(t) => setDataText(formatDateInput(t))}
+                keyboardType="numeric"
+                placeholder="DD/MM/AAAA"
+                placeholderTextColor={colors.textTertiary}
+                testID="emp-data"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.fieldLabel}>Prazo (dias)</Text>
               <TextInput
                 style={styles.input}
@@ -324,19 +361,19 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
                 testID="emp-prazo"
               />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.fieldLabel}>Data</Text>
-              <TextInput
-                style={styles.input}
-                value={dataText}
-                onChangeText={(t) => setDataText(formatDateInput(t))}
-                keyboardType="numeric"
-                placeholder="DD/MM/AAAA"
-                placeholderTextColor={colors.textTertiary}
-                testID="emp-data"
-              />
-            </View>
           </View>
+          <Text style={[styles.fieldLabel, { marginTop: space.md }]}>
+            Vencimento (você pode digitar manualmente)
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={vencText}
+            onChangeText={handleVencChange}
+            keyboardType="numeric"
+            placeholder="DD/MM/AAAA"
+            placeholderTextColor={colors.textTertiary}
+            testID="emp-vencimento"
+          />
         </View>
 
         {/* Juros */}

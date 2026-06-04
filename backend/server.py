@@ -434,17 +434,35 @@ async def quitar_emprestimo(eid: str):
 
 @api_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)
 async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = None):
-    """Recolhe os juros atuais como pagos e rola o empréstimo para um novo período."""
+    """Recolhe os juros pelos DIAS REALMENTE USADOS desde o início do período corrente
+    (taxa mensal é convertida pra diária dividindo por 30). Depois rola o empréstimo
+    para um novo período (ou quita se prazo_dias_extra=0)."""
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Empréstimo não encontrado")
     if row.get("status") == "quitado":
         raise HTTPException(400, "Empréstimo já quitado")
-    juros_devido = float(row.get("juros_total", 0) or 0)
-    novo_prazo = int(prazo_dias_extra or row.get("prazo_dias", 30))
+
+    today = datetime.now(timezone.utc).date()
+    inicio = _parse_date(row.get("data_emprestimo"))
+    dias_usados = max(0, (today - inicio).days)
+    if dias_usados == 0:
+        # se foi cobrado no mesmo dia, cobra ao menos 1 dia pra não zerar
+        dias_usados = 1
+
+    # Calcula juros proporcional aos dias REAIS usados.
+    # Se taxa for mensal, calcular_juros já trata "dias/30" — então passamos os dias usados direto.
+    juros_devido = calcular_juros(
+        row.get("valor_principal", 0),
+        dias_usados,
+        row.get("taxa", 0),
+        row.get("tipo_juros", "simples"),
+        row.get("periodo_taxa", "mensal"),
+    )
+
+    novo_prazo = int(prazo_dias_extra) if prazo_dias_extra is not None else int(row.get("prazo_dias", 30))
     if novo_prazo < 1:
         novo_prazo = int(row.get("prazo_dias", 30))
-    today = datetime.now(timezone.utc).date()
     novo_venc = today + timedelta(days=novo_prazo)
     novo_juros = calcular_juros(
         row.get("valor_principal", 0),
@@ -456,7 +474,7 @@ async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = N
     updates = {
         "juros_pago": round(float(row.get("juros_pago", 0)) + juros_devido, 2),
         "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
-            {"valor": round(juros_devido, 2), "data": today.isoformat()}
+            {"valor": round(juros_devido, 2), "data": today.isoformat(), "dias_usados": dias_usados}
         ],
         "data_juros_recebido": today.isoformat(),
         "data_emprestimo": today.isoformat(),

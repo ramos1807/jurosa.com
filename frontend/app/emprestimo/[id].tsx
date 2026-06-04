@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -122,8 +122,8 @@ export default function EmprestimoDetalhe() {
   const onReceberJuros = () => {
     if (!emp) return;
     Alert.alert(
-      "Receber só os juros (rolagem)",
-      `Vai receber R$ ${emp.juros_total.toFixed(2).replace(".", ",")} agora. O principal (${formatBRL(emp.valor_principal)}) continua em aberto e novos juros vão ser calculados por mais ${emp.prazo_dias} dias.`,
+      "Receber juros pelos dias usados",
+      `O cliente usou o dinheiro por ${jurosUsadoHoje.dias} dia(s). Juros a receber: R$ ${jurosUsadoHoje.juros.toFixed(2).replace(".", ",")}.\n\nApós cobrar, o empréstimo será rolado por mais ${emp.prazo_dias} dias.`,
       [
         { text: "Cancelar", style: "cancel" },
         {
@@ -162,6 +162,26 @@ export default function EmprestimoDetalhe() {
       },
     ]);
   };
+
+  // Calcula juros proporcional aos dias REAIS desde data_emprestimo até hoje.
+  // Para taxa mensal: divide por 30 (juros diário). Para diária: usa direto.
+  const jurosUsadoHoje = useMemo(() => {
+    if (!emp || emp.status !== "aberto") return { dias: 0, juros: 0 };
+    const inicio = new Date(`${emp.data_emprestimo}T00:00:00`);
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const dias = Math.max(1, Math.round((hoje.getTime() - inicio.getTime()) / 86400000));
+    const i = emp.taxa / 100;
+    let juros = 0;
+    if (emp.periodo_taxa === "mensal") {
+      if (emp.tipo_juros === "simples") juros = emp.valor_principal * i * (dias / 30);
+      else juros = emp.valor_principal * (Math.pow(1 + i, dias / 30) - 1);
+    } else {
+      if (emp.tipo_juros === "simples") juros = emp.valor_principal * i * dias;
+      else juros = emp.valor_principal * (Math.pow(1 + i, dias) - 1);
+    }
+    return { dias, juros: Math.round(juros * 100) / 100 };
+  }, [emp]);
 
   if (loading) {
     return (
@@ -283,6 +303,33 @@ export default function EmprestimoDetalhe() {
           <View style={styles.card}>
             <Text style={styles.section}>OBSERVAÇÕES</Text>
             <Text style={styles.obs}>{emp.observacoes}</Text>
+          </View>
+        )}
+
+        {isOpen && (
+          <View style={[styles.card, { borderColor: "rgba(245,158,11,0.4)" }]}>
+            <Text style={[styles.section, { color: colors.warning }]}>
+              JUROS A RECEBER HOJE
+            </Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
+              <View>
+                <Text style={styles.heroLabel}>Dias usados</Text>
+                <Text style={{ color: colors.textPrimary, fontFamily: "monospace", fontSize: 18, fontWeight: "700", marginTop: 2 }}>
+                  {jurosUsadoHoje.dias} {jurosUsadoHoje.dias === 1 ? "dia" : "dias"}
+                </Text>
+              </View>
+              <View style={{ alignItems: "flex-end" }}>
+                <Text style={styles.heroLabel}>Valor</Text>
+                <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 22, fontWeight: "800", marginTop: 2 }}>
+                  {formatBRL(jurosUsadoHoje.juros)}
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.heroLabel, { marginTop: 8 }]}>
+              {emp.periodo_taxa === "mensal"
+                ? `Taxa ${emp.taxa.toFixed(2).replace(".", ",")}% ao mês ÷ 30 = juros diário proporcional`
+                : `Taxa ${emp.taxa.toFixed(2).replace(".", ",")}% ao dia × ${jurosUsadoHoje.dias} dia(s)`}
+            </Text>
           </View>
         )}
 
