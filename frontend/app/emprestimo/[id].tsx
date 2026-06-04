@@ -8,13 +8,24 @@ import {
   ActivityIndicator,
   Alert,
   Share,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { api, Emprestimo } from "@/src/lib/api";
-import { formatBRL, isoToBrDate } from "@/src/lib/format";
+import {
+  brDateToISO,
+  formatBRL,
+  formatCurrencyInput,
+  formatDateInput,
+  isoToBrDate,
+  parseBRL,
+} from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
 export default function EmprestimoDetalhe() {
@@ -300,7 +311,7 @@ export default function EmprestimoDetalhe() {
             acting && { opacity: 0.6 },
           ]}
           disabled={acting}
-          onPress={onToggleStatus}
+          onPress={toggleStatus}
           testID="emp-toggle"
         >
           {acting ? (
