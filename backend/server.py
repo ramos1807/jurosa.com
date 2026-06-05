@@ -756,10 +756,21 @@ async def quitar_emprestimo(eid: str):
 
 
 @protected_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)
-async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = None):
+async def receber_juros_emprestimo(
+    eid: str,
+    prazo_dias_extra: Optional[int] = None,
+    valor: Optional[float] = None,
+):
     """Recolhe os juros pelos DIAS REALMENTE USADOS desde o início do período corrente
-    (taxa mensal é convertida pra diária dividindo por 30). Depois rola o empréstimo
-    para um novo período (ou quita se prazo_dias_extra=0)."""
+    (taxa mensal é convertida pra diária dividindo por 30).
+
+    Comportamento conforme o `valor` recebido:
+    - Sem `valor` OU `valor` >= juros devido → recebimento INTEGRAL: cobra tudo
+      e ROLA o empréstimo pra um novo período de `prazo_dias`.
+    - Com `valor` parcial (< juros devido) → registra apenas o valor recebido
+      em `juros_pago`. NÃO rola o empréstimo: data_vencimento e juros_total
+      permanecem como estão, e o saldo a receber continua subindo.
+    """
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Empréstimo não encontrado")
@@ -770,11 +781,8 @@ async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = N
     inicio = _parse_date(row.get("data_emprestimo"))
     dias_usados = max(0, (today - inicio).days)
     if dias_usados == 0:
-        # se foi cobrado no mesmo dia, cobra ao menos 1 dia pra não zerar
         dias_usados = 1
 
-    # Calcula juros proporcional aos dias REAIS usados.
-    # Se taxa for mensal, calcular_juros já trata "dias/30" — então passamos os dias usados direto.
     juros_devido = calcular_juros(
         row.get("valor_principal", 0),
         dias_usados,
@@ -782,40 +790,70 @@ async def receber_juros_emprestimo(eid: str, prazo_dias_extra: Optional[int] = N
         row.get("tipo_juros", "simples"),
         row.get("periodo_taxa", "mensal"),
     )
+    juros_devido = round(juros_devido, 2)
 
-    novo_prazo = int(prazo_dias_extra) if prazo_dias_extra is not None else int(row.get("prazo_dias", 30))
-    if novo_prazo < 1:
-        novo_prazo = int(row.get("prazo_dias", 30))
-    novo_venc = today + timedelta(days=novo_prazo)
-    novo_juros = calcular_juros(
-        row.get("valor_principal", 0),
-        novo_prazo,
-        row.get("taxa", 0),
-        row.get("tipo_juros", "simples"),
-        row.get("periodo_taxa", "mensal"),
-    )
-    updates = {
-        "juros_pago": round(float(row.get("juros_pago", 0)) + juros_devido, 2),
-        "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
-            {
-                "valor": round(juros_devido, 2),
-                "data": today.isoformat(),
-                "dias_usados": dias_usados,
-                # Guarda o estado anterior pra permitir desfazer corretamente
-                "data_emprestimo_anterior": row.get("data_emprestimo"),
-                "data_vencimento_anterior": row.get("data_vencimento"),
-                "prazo_dias_anterior": int(row.get("prazo_dias", 30) or 30),
-                "juros_total_anterior": row.get("juros_total"),
-                "valor_total_anterior": row.get("valor_total"),
-            }
-        ],
-        "data_juros_recebido": today.isoformat(),
-        "data_emprestimo": today.isoformat(),
-        "prazo_dias": novo_prazo,
-        "data_vencimento": novo_venc.isoformat(),
-        "juros_total": novo_juros,
-        "valor_total": round(row.get("valor_principal", 0) + novo_juros, 2),
-    }
+    # Decide modo: parcial (valor < devido) vs integral
+    valor_recebido = round(float(valor), 2) if valor is not None else juros_devido
+    if valor_recebido <= 0:
+        raise HTTPException(400, "Valor recebido precisa ser maior que zero")
+
+    if valor_recebido >= juros_devido:
+        # === RECEBIMENTO INTEGRAL → rola o empréstimo ===
+        novo_prazo = int(prazo_dias_extra) if prazo_dias_extra is not None else int(row.get("prazo_dias", 30))
+        if novo_prazo < 1:
+            novo_prazo = int(row.get("prazo_dias", 30))
+        novo_venc = today + timedelta(days=novo_prazo)
+        novo_juros = calcular_juros(
+            row.get("valor_principal", 0),
+            novo_prazo,
+            row.get("taxa", 0),
+            row.get("tipo_juros", "simples"),
+            row.get("periodo_taxa", "mensal"),
+        )
+        updates = {
+            "juros_pago": round(float(row.get("juros_pago", 0)) + juros_devido, 2),
+            "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
+                {
+                    "valor": juros_devido,
+                    "data": today.isoformat(),
+                    "dias_usados": dias_usados,
+                    "data_emprestimo_anterior": row.get("data_emprestimo"),
+                    "data_vencimento_anterior": row.get("data_vencimento"),
+                    "prazo_dias_anterior": int(row.get("prazo_dias", 30) or 30),
+                    "juros_total_anterior": row.get("juros_total"),
+                    "valor_total_anterior": row.get("valor_total"),
+                }
+            ],
+            "data_juros_recebido": today.isoformat(),
+            "data_emprestimo": today.isoformat(),
+            "prazo_dias": novo_prazo,
+            "data_vencimento": novo_venc.isoformat(),
+            "juros_total": novo_juros,
+            "valor_total": round(row.get("valor_principal", 0) + novo_juros, 2),
+        }
+    else:
+        # === RECEBIMENTO PARCIAL → mantém empréstimo como está ===
+        # Apenas registra o valor recebido. Vencimento, juros_total e datas seguem inalterados.
+        updates = {
+            "juros_pago": round(float(row.get("juros_pago", 0)) + valor_recebido, 2),
+            "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
+                {
+                    "valor": valor_recebido,
+                    "data": today.isoformat(),
+                    "dias_usados": dias_usados,
+                    "tipo": "parcial",
+                    # Não rola o empréstimo, então o "anterior" é igual ao estado atual
+                    # — se apagar, tudo continua igual menos o juros_pago, que será estornado.
+                    "data_emprestimo_anterior": row.get("data_emprestimo"),
+                    "data_vencimento_anterior": row.get("data_vencimento"),
+                    "prazo_dias_anterior": int(row.get("prazo_dias", 30) or 30),
+                    "juros_total_anterior": row.get("juros_total"),
+                    "valor_total_anterior": row.get("valor_total"),
+                }
+            ],
+            "data_juros_recebido": today.isoformat(),
+        }
+
     await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     row.update(updates)
     return Emprestimo(**row)

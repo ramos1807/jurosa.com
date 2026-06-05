@@ -204,10 +204,13 @@ export const api = {
     afetch(url(`/operations/${opId}/cheques/${idx}/quitar-antecipado`), { method: "POST" }).then(handle),
   editEmprestimo: (id: string, body: Partial<{ valor_principal: number; taxa: number; prazo_dias: number; periodo_taxa: "mensal"|"diaria"; tipo_juros: "simples"|"composto"; despesa: number; observacoes: string; }>): Promise<Emprestimo> =>
     afetch(url(`/emprestimos/${id}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(handle),
-  receberJurosEmprestimo: (id: string, prazoExtra?: number): Promise<Emprestimo> =>
-    afetch(url(`/emprestimos/${id}/receber-juros${prazoExtra ? `?prazo_dias_extra=${prazoExtra}` : ""}`), {
-      method: "POST",
-    }).then(handle),
+  receberJurosEmprestimo: (id: string, prazoExtra?: number, valor?: number): Promise<Emprestimo> => {
+    const params: string[] = [];
+    if (prazoExtra) params.push(`prazo_dias_extra=${prazoExtra}`);
+    if (valor !== undefined && valor !== null) params.push(`valor=${valor}`);
+    const qs = params.length ? `?${params.join("&")}` : "";
+    return afetch(url(`/emprestimos/${id}/receber-juros${qs}`), { method: "POST" }).then(handle);
+  },
   dividas: (): Promise<{
     total_aberto: number;
     total_vencido: number;

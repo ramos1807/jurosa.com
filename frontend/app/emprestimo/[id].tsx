@@ -34,6 +34,9 @@ export default function EmprestimoDetalhe() {
   const [emp, setEmp] = useState<Emprestimo | null>(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
+  const [showRecJuros, setShowRecJuros] = useState(false);
+  const [recValor, setRecValor] = useState("");
+  const [recSaving, setRecSaving] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -146,27 +149,38 @@ export default function EmprestimoDetalhe() {
 
   const onReceberJuros = () => {
     if (!emp) return;
-    Alert.alert(
-      "Receber juros pelos dias usados",
-      `O cliente usou o dinheiro por ${jurosUsadoHoje.dias} dia(s). Juros a receber: R$ ${jurosUsadoHoje.juros.toFixed(2).replace(".", ",")}.\n\nApós cobrar, o empréstimo será rolado por mais ${emp.prazo_dias} dias.`,
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Receber juros",
-          onPress: async () => {
-            setActing(true);
-            try {
-              const next = await api.receberJurosEmprestimo(emp.id);
-              setEmp(next);
-            } catch (e: any) {
-              Alert.alert("Erro", e?.message ?? "Falha");
-            } finally {
-              setActing(false);
-            }
-          },
-        },
-      ],
-    );
+    // Abre o modal pra escolher o valor
+    setRecValor(jurosUsadoHoje.juros.toFixed(2).replace(".", ","));
+    setShowRecJuros(true);
+  };
+
+  const confirmarReceberJuros = async () => {
+    if (!emp) return;
+    const valorNum = parseBRL(recValor);
+    if (!valorNum || valorNum <= 0) {
+      Alert.alert("Atenção", "Informe um valor maior que zero.");
+      return;
+    }
+    setRecSaving(true);
+    try {
+      // Se valor digitado for >= devido, manda undefined (recebimento integral, rola empréstimo)
+      const enviaParcial = valorNum < jurosUsadoHoje.juros;
+      const next = await api.receberJurosEmprestimo(emp.id, undefined, enviaParcial ? valorNum : undefined);
+      setEmp(next);
+      setShowRecJuros(false);
+      setRecValor("");
+      if (enviaParcial) {
+        const restante = jurosUsadoHoje.juros - valorNum;
+        Alert.alert(
+          "Recebimento parcial",
+          `Recebido R$ ${valorNum.toFixed(2).replace(".", ",")}.\nFicou em aberto: R$ ${restante.toFixed(2).replace(".", ",")} de juros.`,
+        );
+      }
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setRecSaving(false);
+    }
   };
 
   const onDelete = () => {
@@ -445,6 +459,62 @@ export default function EmprestimoDetalhe() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Modal de receber juros com valor parcial/total */}
+      <Modal visible={showRecJuros} animationType="slide" transparent onRequestClose={() => setShowRecJuros(false)}>
+        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowRecJuros(false)} />
+          <View style={styles.editSheet}>
+            <View style={styles.editDrag} />
+            <Text style={styles.editTitle}>Receber juros</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
+              Cliente usou o dinheiro por {jurosUsadoHoje.dias} dia(s). Juros devido: <Text style={{ color: colors.primary, fontWeight: "700" }}>{formatBRL(jurosUsadoHoje.juros)}</Text>
+            </Text>
+
+            <Text style={styles.editLabel}>Valor a receber</Text>
+            <View style={{ position: "relative", justifyContent: "center" }}>
+              <Text style={{ position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 }}>R$</Text>
+              <TextInput
+                style={[styles.editInput, { paddingLeft: 36, fontFamily: "monospace" }]}
+                value={recValor}
+                onChangeText={(t) => setRecValor(formatCurrencyInput(t))}
+                keyboardType="numeric"
+                placeholder="0,00"
+                placeholderTextColor={colors.textTertiary}
+                testID="rec-juros-valor"
+              />
+            </View>
+            <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 6, marginBottom: space.md }}>
+              • Igual ou maior que o devido → rola o empréstimo por mais {emp?.prazo_dias ?? 30} dias{"\n"}
+              • Menor que o devido → recebe parcial e deixa o restante em aberto
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+              <TouchableOpacity
+                style={[styles.suggestBtn]}
+                onPress={() => setRecValor(jurosUsadoHoje.juros.toFixed(2).replace(".", ","))}
+              >
+                <Text style={styles.suggestText}>Total devido</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.suggestBtn}
+                onPress={() => setRecValor((jurosUsadoHoje.juros / 2).toFixed(2).replace(".", ","))}
+              >
+                <Text style={styles.suggestText}>50%</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.saveEditBtn, recSaving && { opacity: 0.6 }]}
+              onPress={confirmarReceberJuros}
+              disabled={recSaving}
+              testID="rec-juros-confirmar"
+            >
+              {recSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar recebimento</Text>}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -531,6 +601,8 @@ const styles = StyleSheet.create({
   editHint: { color: colors.textTertiary, fontSize: 11, marginTop: 10, fontStyle: "italic" },
   saveEditBtn: { marginTop: space.lg, backgroundColor: colors.primary, paddingVertical: 14, borderRadius: radius.md, alignItems: "center" },
   saveEditBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
+  suggestBtn: { flex: 1, paddingVertical: 10, alignItems: "center", borderRadius: radius.md, borderWidth: 1, borderColor: "rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.08)" },
+  suggestText: { color: colors.primary, fontWeight: "700", fontSize: 12 },
   footer: {
     position: "absolute",
     left: 0,
