@@ -859,23 +859,63 @@ async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
 
 @protected_router.delete("/emprestimos/{eid}/pagamentos/{idx}", response_model=Emprestimo)
 async def del_pagamento_emprestimo(eid: str, idx: int):
+    """Apaga um pagamento de juros do empréstimo e RESTAURA as datas
+    (data_emprestimo e data_vencimento) para o estado anterior — assim o
+    cliente volta a aparecer como vencido / devedor se for o caso.
+    """
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Empréstimo não encontrado")
-    pgs = row.get("juros_pagamentos") or []
+    pgs = list(row.get("juros_pagamentos") or [])
     if idx < 0 or idx >= len(pgs):
         raise HTTPException(404, "Pagamento inexistente")
     valor_removido = float(pgs[idx].get("valor", 0))
     pgs.pop(idx)
     novo_total = max(0.0, round(float(row.get("juros_pago", 0)) - valor_removido, 2))
     last_data = pgs[-1]["data"] if pgs else None
-    await db.emprestimos.update_one(
-        {"id": eid},
-        {"$set": {"juros_pagamentos": pgs, "juros_pago": novo_total, "data_juros_recebido": last_data}},
-    )
-    row["juros_pagamentos"] = pgs
-    row["juros_pago"] = novo_total
-    row["data_juros_recebido"] = last_data
+
+    # Restaura as datas baseado no estado anterior:
+    # - Se ainda existe um pagamento anterior, usa a data dele como novo data_emprestimo
+    # - Se não, volta pra data original de criação do empréstimo
+    if pgs:
+        nova_data_emprestimo = pgs[-1].get("data") or row.get("data_emprestimo")
+    else:
+        # Sem pagamentos restantes: volta pra data original de criação
+        created_at = row.get("created_at") or ""
+        nova_data_emprestimo = created_at[:10] if len(created_at) >= 10 else row.get("data_emprestimo")
+
+    prazo = int(row.get("prazo_dias", 30) or 30)
+    try:
+        base = _parse_date(nova_data_emprestimo)
+        novo_venc = (base + timedelta(days=prazo)).isoformat()
+    except Exception:
+        novo_venc = row.get("data_vencimento")
+
+    # Recalcula o juros_total para o novo período (mesma taxa, mesmo prazo)
+    try:
+        novo_juros = calcular_juros(
+            float(row.get("valor_principal", 0) or 0),
+            prazo,
+            float(row.get("taxa", 0) or 0),
+            row.get("tipo_juros", "simples"),
+            row.get("periodo_taxa", "mensal"),
+        )
+        novo_valor_total = round(float(row.get("valor_principal", 0) or 0) + novo_juros, 2)
+    except Exception:
+        novo_juros = row.get("juros_total", 0)
+        novo_valor_total = row.get("valor_total", 0)
+
+    updates = {
+        "juros_pagamentos": pgs,
+        "juros_pago": novo_total,
+        "data_juros_recebido": last_data,
+        "data_emprestimo": nova_data_emprestimo,
+        "data_vencimento": novo_venc,
+        "juros_total": round(novo_juros, 2),
+        "valor_total": novo_valor_total,
+    }
+    await db.emprestimos.update_one({"id": eid}, {"$set": updates})
+    row.update(updates)
     return Emprestimo(**row)
 
 
