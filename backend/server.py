@@ -746,27 +746,13 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
     if juros_por_dia <= 0:
         juros_por_dia = juros_devido / max(dias_usados, 1) if dias_usados > 0 else 0
 
-    # === ROLAGEM FRESCA OU DIAS COBERTOS ===
-    # Pagou >= 1 período completo (juros 30d cheio) → ROLA pra período novo fresco a partir de hoje.
-    juros_periodo_completo = calcular_juros(valor_face, ref_period_dias, taxa, tipo_juros, periodo_taxa)
-    if valor_recebido >= juros_periodo_completo - 0.005:
-        # Rolagem fresca
-        new_start = today
-        nova_venc = today + timedelta(days=ref_period_dias)
-        dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else ref_period_dias
-        leftover_dias = 0
-        dias_extender = ref_period_dias
-    else:
-        dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
-        leftover_dias = round(dias_usados - dias_cobertos)
-        new_start = today - timedelta(days=leftover_dias)
-        # === ESTENDE O VENCIMENTO ===
-        # Cada dia de juros pago = mais 1 dia no vencimento do cheque (parcial).
-        venc_atual = _parse_date(ch.get("vencimento"))
-        dias_extender = int(round(dias_cobertos))
-        nova_venc = venc_atual + timedelta(days=dias_extender)
-    # Pra ter venc_atual sempre referenciada (mesmo na rolagem fresca)
+    # === DIAS COBERTOS (proporcional) ===
+    dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
+    leftover_dias = round(dias_usados - dias_cobertos)
+    new_start = today - timedelta(days=leftover_dias)
     venc_atual = _parse_date(ch.get("vencimento"))
+    dias_extender = int(round(dias_cobertos))
+    nova_venc = venc_atual + timedelta(days=dias_extender)
 
     # Recalcula período remanescente (do novo start até o novo vencimento)
     remaining = max(0, (nova_venc - new_start).days)
@@ -1193,22 +1179,12 @@ async def receber_juros_emprestimo(
     if valor_recebido <= 0:
         raise HTTPException(400, "Valor recebido precisa ser maior que zero")
 
-    # === ROLAGEM FRESCA OU DIAS COBERTOS ===
-    # Se o cliente pagou >= 1 período completo de juros, ROLA PRA UM PERÍODO NOVO FRESCO
-    # (data_emprestimo = hoje, vencimento = hoje + prazo). Atraso "absorvido" pelo pagamento.
-    # Caso contrário, usa lógica de dias_cobertos (proporcional).
-    if valor_recebido >= juros_periodo - 0.005:
-        # Rolagem completa para período novo
-        nova_data_emprestimo = today
-        nova_data_vencimento = today + timedelta(days=novo_prazo)
-        leftover_dias = 0
-        dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else novo_prazo
-    else:
-        # Parcial: dias_cobertos proporcionais ao valor pago
-        dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
-        leftover_dias = round(dias_usados - dias_cobertos)
-        nova_data_emprestimo = today - timedelta(days=leftover_dias)
-        nova_data_vencimento = nova_data_emprestimo + timedelta(days=novo_prazo)
+    # === DIAS COBERTOS (proporcional) ===
+    # Valor pago cobre N dias dos dias usados. Restante continua devendo.
+    dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
+    leftover_dias = round(dias_usados - dias_cobertos)
+    nova_data_emprestimo = today - timedelta(days=leftover_dias)
+    nova_data_vencimento = nova_data_emprestimo + timedelta(days=novo_prazo)
 
     novo_juros = calcular_juros(
         principal,
