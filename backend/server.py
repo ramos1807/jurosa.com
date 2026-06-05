@@ -1171,6 +1171,7 @@ async def dashboard():
     # Cheques recebidos (entraram no caixa pela face value)
     cheques_recebidos_face = 0.0
     cheques_aberto_face = 0.0
+    cheques_aberto_liquido = 0.0
     cheques_recebidos_qtd = 0
     cheques_aberto_qtd = 0
     cheques_juros_pago = 0.0
@@ -1182,6 +1183,7 @@ async def dashboard():
                 cheques_recebidos_qtd += 1
             else:
                 cheques_aberto_face += ch.get("valor", 0)
+                cheques_aberto_liquido += ch.get("liquido", 0) or 0
                 cheques_aberto_qtd += 1
 
     # Empréstimos
@@ -1216,8 +1218,14 @@ async def dashboard():
     mov_despesa = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and m.get("pago", True))
     mov_despesa_a_pagar = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and not m.get("pago", True))
 
-    # Valor emprestado (capital REAL que está atualmente na rua)
-    valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
+    # Capital REALMENTE na rua = cash que saiu (cheques pelo líquido + emp pelo principal)
+    valor_emprestado_bruto = round(cheques_aberto_liquido + emp_aberto_principal, 2)
+    # Valor a receber bruto = o que o cliente vai pagar (cheques pela face + emp pelo valor total)
+    emp_aberto_valor_total = sum(
+        (e.get("valor_principal", 0) or 0) + (e.get("juros_total", 0) or 0)
+        for e in emps if e.get("status") == "aberto"
+    )
+    valor_a_receber_bruto = round(cheques_aberto_face + emp_aberto_valor_total, 2)
 
     # === SALDO DISPONÍVEL (regime de CAIXA — entradas reais vs saídas reais) ===
     # Cheques: damos `liquido` (face − juros) ao criar, recebemos `valor` (face) ao quitar.
@@ -1278,8 +1286,7 @@ async def dashboard():
         ) + emp_aberto_juros,
         2,
     )
-    # A receber bruto = capital emprestado + juros pendentes
-    valor_a_receber_bruto = round(valor_emprestado_bruto + juros_a_receber_consolidado, 2)
+    # A receber bruto já foi calculado no bloco acima (cheques pela face + emp pelo valor_total)
 
     return {
         # capital
