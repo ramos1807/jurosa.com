@@ -565,16 +565,55 @@ async def quitar_cheque_antecipado(op_id: str, idx: int):
 
 @protected_router.post("/operations/{op_id}/cheques/{idx}/devolver", response_model=Operacao)
 async def devolver_cheque(op_id: str, idx: int):
+    """Devolve um cheque pra lista de abertos (revert do recebimento).
+    Se foi quitado antecipado, também desfaz o desconto da antecipação restaurando
+    o juros original do cheque (recalculado pelos dias originais)."""
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Operação não encontrada")
     cheques = row.get("cheques", [])
     if idx < 0 or idx >= len(cheques):
         raise HTTPException(404, "Cheque inexistente")
-    cheques[idx]["recebido"] = False
-    cheques[idx]["data_recebimento"] = None
-    await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
+    ch = cheques[idx]
+    ch["recebido"] = False
+    ch["data_recebimento"] = None
+    # Se foi quitado antecipado, restaura juros pro valor original (do dia da operação até vencimento)
+    if ch.get("quitado_antecipado"):
+        try:
+            base = _parse_date(row.get("data_operacao") or datetime.now(timezone.utc).date().isoformat())
+            venc = _parse_date(ch.get("vencimento"))
+            dias_original = max(1, (venc - base).days)
+            valor = float(ch.get("valor", 0))
+            juros_original = calcular_juros(
+                valor,
+                dias_original,
+                float(row.get("taxa", 0)),
+                row.get("tipo_juros", "simples"),
+                row.get("periodo_taxa", "mensal"),
+            )
+            ch["juros"] = round(juros_original, 2)
+            ch["liquido"] = round(valor - juros_original, 2)
+            ch["dias"] = dias_original
+        except Exception:
+            pass
+        ch["quitado_antecipado"] = False
+        ch.pop("desconto_antecipacao", None)
+    cheques[idx] = ch
+    # Recalcula totais da operação
+    total_bruto = sum(c.get("valor", 0) for c in cheques)
+    total_juros = sum(c.get("juros", 0) for c in cheques)
+    total_liquido = round(total_bruto - total_juros, 2)
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {
+            "cheques": cheques,
+            "total_juros": round(total_juros, 2),
+            "total_liquido": total_liquido,
+        }},
+    )
     row["cheques"] = cheques
+    row["total_juros"] = round(total_juros, 2)
+    row["total_liquido"] = total_liquido
     return Operacao(**row)
 
 
@@ -1000,13 +1039,34 @@ async def juros_por_mes():
 
 @protected_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
 async def reabrir_emprestimo(eid: str):
-    res = await db.emprestimos.update_one(
-        {"id": eid},
-        {"$set": {"status": "aberto", "data_quitacao": None}},
-    )
+    """Reabre um empréstimo quitado, desfazendo o pagamento da quitação:
+    - status volta pra 'aberto'
+    - remove o último pagamento de juros que era do tipo 'quitacao'
+    - subtrai esse valor de juros_pago
+    """
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+
+    pgs = list(row.get("juros_pagamentos") or [])
+    juros_pago_atual = float(row.get("juros_pago", 0) or 0)
+    valor_estorno = 0.0
+    # Remove o último pagamento se for de quitação
+    if pgs and pgs[-1].get("tipo") == "quitacao":
+        valor_estorno = float(pgs[-1].get("valor", 0) or 0)
+        pgs.pop()
+    novo_juros_pago = max(0.0, round(juros_pago_atual - valor_estorno, 2))
+
+    updates = {
+        "status": "aberto",
+        "data_quitacao": None,
+        "juros_pagamentos": pgs,
+        "juros_pago": novo_juros_pago,
+    }
+    res = await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     if res.matched_count == 0:
         raise HTTPException(404, "Empréstimo não encontrado")
-    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    row.update(updates)
     return Emprestimo(**row)
 
 
