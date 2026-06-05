@@ -1106,7 +1106,7 @@ async def dashboard():
     mov_despesa = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and m.get("pago", True))
     mov_despesa_a_pagar = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and not m.get("pago", True))
 
-    # Valor emprestado bruto = face dos cheques abertos + principal dos empréstimos abertos
+    # Valor emprestado (capital REAL que saiu do caixa)
     valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
     saldo_disponivel = round(saldo_caixa + mov_aporte - mov_retirada - mov_despesa, 2)
 
@@ -1131,6 +1131,8 @@ async def dashboard():
         ) + emp_aberto_juros,
         2,
     )
+    # A receber bruto = capital emprestado + juros pendentes
+    valor_a_receber_bruto = round(valor_emprestado_bruto + juros_a_receber_consolidado, 2)
 
     return {
         # capital
@@ -1146,6 +1148,7 @@ async def dashboard():
         "saidas_caixa": saidas_caixa,
         # novas métricas focadas no usuário
         "valor_emprestado_bruto": valor_emprestado_bruto,
+        "valor_a_receber_bruto": valor_a_receber_bruto,
         "saldo_disponivel": saldo_disponivel,
         "mov_aporte": round(mov_aporte, 2),
         "mov_retirada": round(mov_retirada, 2),

@@ -125,6 +125,7 @@ export type DashboardStats = {
   juros_total_consolidado: number;
   juros_recebido_consolidado: number;
   juros_a_receber_consolidado: number;
+  valor_a_receber_bruto: number;
 };
 
 export const api = {

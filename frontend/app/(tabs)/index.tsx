@@ -160,15 +160,35 @@ export default function Dashboard() {
             </View>
           </View>
 
-          {/* Valor emprestado bruto */}
+          {/* Capital emprestado e A Receber Bruto */}
           <View style={s.card}>
-            <Text style={s.eyebrowSmall}>VALOR EMPRESTADO (BRUTO)</Text>
+            <Text style={s.eyebrowSmall}>CAPITAL EMPRESTADO (DINHEIRO NA RUA)</Text>
             <Text style={s.midValue} testID="valor-emprestado-bruto">
               {formatBRL(stats?.valor_emprestado_bruto ?? 0)}
             </Text>
             <Text style={s.hint}>
-              {(stats?.cheques_qtd ?? 0)} cheques abertos · {(stats?.emprestimos_abertos ?? 0)} empréstimos abertos
+              💵 Dinheiro que saiu do caixa · {(stats?.cheques_qtd ?? 0)} cheques · {(stats?.emprestimos_abertos ?? 0)} empréstimos
             </Text>
+
+            <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 10 }} />
+
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.eyebrowSmall}>A RECEBER BRUTO</Text>
+                <Text style={s.hint}>Capital + Juros pendentes</Text>
+              </View>
+              <Text
+                style={{
+                  color: colors.warning,
+                  fontFamily: "monospace",
+                  fontSize: 18,
+                  fontWeight: "800",
+                }}
+                testID="a-receber-bruto"
+              >
+                {formatBRL(stats?.valor_a_receber_bruto ?? 0)}
+              </Text>
+            </View>
           </View>
 
           {/* Juros Consolidado (Cheques + Empréstimos) */}
