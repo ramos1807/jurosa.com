@@ -289,6 +289,13 @@ export const api = {
 
   dashboard: (): Promise<DashboardStats> => afetch(url("/dashboard")).then(handle),
 
+  criarMovimento: (body: { tipo: "aporte" | "retirada" | "despesa"; valor: number; descricao?: string; vencimento?: string | null; pago?: boolean }) =>
+    afetch(url("/movimentos"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(handle),
+
   dividasPagas: (): Promise<{
     total: number;
     qtd: number;

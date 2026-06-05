@@ -84,11 +84,7 @@ export default function Dashboard() {
     if (!showMov || !valor) { Alert.alert("Atenção", "Informe um valor."); return; }
     setMovSaving(true);
     try {
-      await fetch(`${BASE}/api/movimentos`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tipo: showMov, valor, descricao: movDesc }),
-      });
+      await api.criarMovimento({ tipo: showMov, valor, descricao: movDesc, pago: true });
       setMovValor(""); setMovDesc(""); setShowMov(null);
       await load();
     } catch (e: any) {
