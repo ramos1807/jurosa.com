@@ -440,10 +440,15 @@ export default function EmprestimoDetalhe() {
                 </Text>
               </View>
               <View style={{ alignItems: "flex-end" }}>
-                <Text style={styles.heroLabel}>Valor</Text>
+                <Text style={styles.heroLabel}>Juros a receber</Text>
                 <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 22, fontWeight: "800", marginTop: 2 }}>
-                  {formatBRL(jurosUsadoHoje.juros)}
+                  {formatBRL(Math.max(0, jurosUsadoHoje.juros - (emp.juros_pago || 0)))}
                 </Text>
+                {(emp.juros_pago || 0) > 0 && (
+                  <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                    Já pago: {formatBRL(emp.juros_pago || 0)}
+                  </Text>
+                )}
               </View>
             </View>
             <Text style={[styles.heroLabel, { marginTop: 8 }]}>
