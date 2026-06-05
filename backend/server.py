@@ -1981,7 +1981,8 @@ async def dashboard():
 
     # === JUROS CONSOLIDADO (cheques + empréstimos + juros de atraso/mora) ===
     juros_total_consolidado = round(op_total_juros + emp_juros + juros_atraso_total, 2)
-    juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago + emp_quitado_juros, 2)
+    # juros_pago já inclui o que foi pago em quitações — NÃO somar emp_quitado_juros (double count)
+    juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago, 2)
     juros_a_receber_consolidado = round(
         sum(
             (ch.get("juros", 0) or 0) - (ch.get("juros_pago", 0) or 0)
