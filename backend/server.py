@@ -618,8 +618,13 @@ async def devolver_cheque(op_id: str, idx: int):
 
 
 @protected_router.post("/operations/{op_id}/cheques/{idx}/receber-juros", response_model=Operacao)
-async def receber_juros_cheque(op_id: str, idx: int):
-    """Recebe apenas os juros vencidos do cheque, mantém cheque em aberto, reinicia contagem de juros."""
+async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = None):
+    """Recebe juros do cheque usando lógica de "DIAS COBERTOS".
+
+    O valor pago é convertido em "dias de juros" (valor / juros_por_dia) e
+    `data_juros_inicio` avança proporcionalmente. O `juros` (a receber) e
+    `liquido` do cheque são recalculados com base no novo período.
+    """
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Operação não encontrada")
@@ -629,26 +634,72 @@ async def receber_juros_cheque(op_id: str, idx: int):
     ch = cheques[idx]
     if ch.get("recebido"):
         raise HTTPException(400, "Cheque já recebido por completo")
+
     today = datetime.now(timezone.utc).date()
     start_iso = ch.get("data_juros_inicio") or row.get("data_operacao")
     start = _parse_date(start_iso)
-    elapsed = max(0, (today - start).days)
-    juros_devido = calcular_juros(
-        ch.get("valor", 0), elapsed, row.get("taxa", 0), row.get("tipo_juros", "simples"), row.get("periodo_taxa", "mensal")
+    dias_usados = max(0, (today - start).days)
+    if dias_usados == 0:
+        dias_usados = 1
+
+    valor_face = float(ch.get("valor", 0) or 0)
+    taxa = float(row.get("taxa", 0) or 0)
+    tipo_juros = row.get("tipo_juros", "simples")
+    periodo_taxa = row.get("periodo_taxa", "mensal")
+
+    juros_devido = round(
+        calcular_juros(valor_face, dias_usados, taxa, tipo_juros, periodo_taxa), 2
     )
-    ch["juros_pago"] = round(ch.get("juros_pago", 0) + juros_devido, 2)
-    ch["data_juros_inicio"] = today.isoformat()
-    # Recalcula juros a vencer (do hoje até o vencimento original)
+    valor_recebido = round(float(valor), 2) if valor is not None else juros_devido
+    if valor_recebido <= 0:
+        raise HTTPException(400, "Valor recebido precisa ser maior que zero")
+
+    # Juros por dia (sempre referência de 30 dias para taxa mensal)
+    ref_period_dias = 30 if periodo_taxa == "mensal" else 1
+    juros_ref = calcular_juros(valor_face, ref_period_dias, taxa, tipo_juros, periodo_taxa)
+    juros_por_dia = juros_ref / max(ref_period_dias, 1) if juros_ref > 0 else 0
+    if juros_por_dia <= 0:
+        juros_por_dia = juros_devido / max(dias_usados, 1) if dias_usados > 0 else 0
+
+    dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
+    leftover_dias = round(dias_usados - dias_cobertos)
+    new_start = today - timedelta(days=leftover_dias)
+
+    # Recalcula período remanescente (do novo start até o vencimento original)
     venc = _parse_date(ch.get("vencimento"))
-    remaining = max(0, (venc - today).days)
+    remaining = max(0, (venc - new_start).days)
+    novo_juros_aberto = calcular_juros(valor_face, remaining, taxa, tipo_juros, periodo_taxa)
+
+    ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + valor_recebido, 2)
+    ch["data_juros_inicio"] = new_start.isoformat()
     ch["dias"] = remaining
-    ch["juros"] = calcular_juros(
-        ch.get("valor", 0), remaining, row.get("taxa", 0), row.get("tipo_juros", "simples"), row.get("periodo_taxa", "mensal")
-    )
-    ch["liquido"] = round(ch.get("valor", 0) - ch["juros"], 2)
+    ch["juros"] = round(novo_juros_aberto, 2)
+    ch["liquido"] = round(valor_face - novo_juros_aberto, 2)
+    # Guarda metadata pra possível desfazer/auditoria
+    ch.setdefault("juros_pagamentos", []).append({
+        "valor": valor_recebido,
+        "data": today.isoformat(),
+        "dias_usados": dias_usados,
+        "dias_cobertos": round(dias_cobertos, 2),
+        "leftover_dias": leftover_dias,
+    })
     cheques[idx] = ch
-    await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
+
+    # Recalcula totais da operação
+    total_bruto = sum(c.get("valor", 0) for c in cheques)
+    total_juros = sum(c.get("juros", 0) for c in cheques)
+    total_liquido = round(total_bruto - total_juros, 2)
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {
+            "cheques": cheques,
+            "total_juros": round(total_juros, 2),
+            "total_liquido": total_liquido,
+        }},
+    )
     row["cheques"] = cheques
+    row["total_juros"] = round(total_juros, 2)
+    row["total_liquido"] = total_liquido
     return Operacao(**row)
 
 

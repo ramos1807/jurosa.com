@@ -10,6 +10,9 @@ import {
   Alert,
   Linking,
   Platform,
+  Modal,
+  KeyboardAvoidingView,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -18,7 +21,7 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 
 import { api, Client, Operacao } from "@/src/lib/api";
-import { formatBRL, isoToBrDate } from "@/src/lib/format";
+import { formatBRL, formatCurrencyInput, isoToBrDate, parseBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
 export default function OperacaoDetalhe() {
@@ -27,6 +30,10 @@ export default function OperacaoDetalhe() {
   const [op, setOp] = useState<Operacao | null>(null);
   const [cliente, setCliente] = useState<Client | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showRecJuros, setShowRecJuros] = useState(false);
+  const [recIdx, setRecIdx] = useState<number | null>(null);
+  const [recValor, setRecValor] = useState("");
+  const [recSaving, setRecSaving] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -284,24 +291,45 @@ export default function OperacaoDetalhe() {
 
   const receberJuros = (idx: number) => {
     if (!op) return;
-    Alert.alert(
-      "Receber só os juros",
-      "Vai marcar os juros atuais como recebidos e zerar a contagem. O cheque continua em aberto pelo valor de face.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Receber juros",
-          onPress: async () => {
-            try {
-              const next = await api.receberJurosCheque(op.id, idx);
-              setOp(next);
-            } catch (e: any) {
-              Alert.alert("Erro", e?.message ?? "Falha");
-            }
-          },
-        },
-      ],
-    );
+    const ch = op.cheques[idx];
+    if (!ch) return;
+    // Calcula juros devido pelos dias usados desde data_juros_inicio (ou data_operacao)
+    const start = ch.data_juros_inicio || op.data_operacao;
+    let diasUsados = 1;
+    try {
+      const sd = new Date(start as any);
+      const today = new Date();
+      diasUsados = Math.max(1, Math.round((today.getTime() - sd.getTime()) / 86400000));
+    } catch {}
+    const taxa = op.taxa || 0;
+    const valorFace = ch.valor || 0;
+    // Aproximação: juros diário = valor * taxa/30 (taxa mensal)
+    const jurosPorDia = valorFace * (taxa / 100) / 30;
+    const jurosDevido = jurosPorDia * diasUsados;
+    setRecIdx(idx);
+    setRecValor(jurosDevido.toFixed(2).replace(".", ","));
+    setShowRecJuros(true);
+  };
+
+  const confirmarReceberJuros = async () => {
+    if (!op || recIdx == null) return;
+    const valorNum = parseBRL(recValor);
+    if (!valorNum || valorNum <= 0) {
+      Alert.alert("Atenção", "Informe um valor maior que zero.");
+      return;
+    }
+    setRecSaving(true);
+    try {
+      const next = await api.receberJurosCheque(op.id, recIdx, valorNum);
+      setOp(next);
+      setShowRecJuros(false);
+      setRecValor("");
+      setRecIdx(null);
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setRecSaving(false);
+    }
   };
 
   if (loading) {
@@ -472,6 +500,47 @@ export default function OperacaoDetalhe() {
           <Text style={styles.deleteText}>Excluir operação</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Modal de receber juros parcial/total */}
+      <Modal visible={showRecJuros} animationType="slide" transparent onRequestClose={() => setShowRecJuros(false)}>
+        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowRecJuros(false)} />
+          <View style={styles.recSheet}>
+            <View style={styles.recDrag} />
+            <Text style={styles.recTitle}>Receber juros do cheque</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
+              O valor recebido vai cobrir os dias proporcionalmente. O restante (se houver) continua acumulando juros.
+            </Text>
+
+            <Text style={styles.recLabel}>Valor a receber</Text>
+            <View style={{ position: "relative", justifyContent: "center" }}>
+              <Text style={{ position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 }}>R$</Text>
+              <TextInput
+                style={[styles.recInput, { paddingLeft: 36, fontFamily: "monospace" }]}
+                value={recValor}
+                onChangeText={(t) => setRecValor(formatCurrencyInput(t))}
+                keyboardType="numeric"
+                placeholder="0,00"
+                placeholderTextColor={colors.textTertiary}
+                testID="rec-juros-cheque-valor"
+              />
+            </View>
+            <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 6, marginBottom: space.md }}>
+              • Igual ou maior que o devido → reinicia a contagem do cheque{"\n"}
+              • Menor → recebe parcial e o cheque continua acumulando juros do restante
+            </Text>
+
+            <TouchableOpacity
+              style={[styles.recBtn, recSaving && { opacity: 0.6 }]}
+              onPress={confirmarReceberJuros}
+              disabled={recSaving}
+              testID="rec-juros-cheque-confirmar"
+            >
+              {recSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.recBtnText}>Confirmar recebimento</Text>}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -506,6 +575,14 @@ function Row({
 }
 
 const styles = StyleSheet.create({
+  // Modal "Receber juros"
+  recSheet: { backgroundColor: colors.surface, borderTopColor: colors.border, borderTopWidth: 1, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: space.xxl },
+  recDrag: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: "center", marginBottom: space.md },
+  recTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "700", marginBottom: space.sm },
+  recLabel: { color: colors.textTertiary, fontSize: 11, letterSpacing: 1, fontWeight: "700", textTransform: "uppercase", marginBottom: 6 },
+  recInput: { backgroundColor: colors.inputBg, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 16 },
+  recBtn: { backgroundColor: colors.primary, paddingVertical: 14, borderRadius: radius.md, alignItems: "center" },
+  recBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
   safe: { flex: 1, backgroundColor: colors.bg },
   topBar: {
     flexDirection: "row",
