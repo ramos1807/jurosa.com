@@ -159,7 +159,7 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
   const [clientId, setClientId] = useState<string | null>(null);
 
   const [valorText, setValorText] = useState("");
-  const [taxaText, setTaxaText] = useState("0,00");
+  const [taxaText, setTaxaText] = useState("");
   const [tipoJuros, setTipoJuros] = useState<"simples" | "composto">("simples");
   const [periodoTaxa, setPeriodoTaxa] = useState<"mensal" | "diaria">("mensal");
   const [prazoText, setPrazoText] = useState("30");
