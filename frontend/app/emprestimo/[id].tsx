@@ -308,9 +308,11 @@ export default function EmprestimoDetalhe() {
                         style: "destructive",
                         onPress: async () => {
                           try {
-                            const r = await fetch(`${process.env.EXPO_PUBLIC_BACKEND_URL}/api/emprestimos/${emp.id}/pagamentos/${i}`, { method: "DELETE" });
-                            if (r.ok) setEmp(await r.json());
-                          } catch (e: any) { Alert.alert("Erro", e?.message ?? "Falha"); }
+                            const updated = await api.deletePagamentoEmprestimo(emp.id, i);
+                            setEmp(updated as any);
+                          } catch (e: any) {
+                            Alert.alert("Erro", e?.message ?? "Falha ao apagar recebimento");
+                          }
                         },
                       },
                     ]);

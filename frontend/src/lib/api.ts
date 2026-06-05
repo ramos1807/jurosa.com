@@ -289,6 +289,9 @@ export const api = {
 
   dashboard: (): Promise<DashboardStats> => afetch(url("/dashboard")).then(handle),
 
+  deletePagamentoEmprestimo: (eid: string, idx: number): Promise<Emprestimo> =>
+    afetch(url(`/emprestimos/${eid}/pagamentos/${idx}`), { method: "DELETE" }).then(handle),
+
   jurosPorMes: (): Promise<{
     total: number;
     meses: Array<{
