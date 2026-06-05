@@ -5,8 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
-
-const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+import { api } from "@/src/lib/api";
 
 export default function DividasPagas() {
   const router = useRouter();
@@ -15,8 +14,12 @@ export default function DividasPagas() {
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`${BASE}/api/dividas-pagas`);
-      setData(await r.json());
+      setLoading(true);
+      const res = await api.dividasPagas();
+      setData(res);
+    } catch (e) {
+      console.warn("dividasPagas error", e);
+      setData({ total: 0, qtd: 0, items: [] });
     } finally {
       setLoading(false);
     }

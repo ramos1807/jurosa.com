@@ -4,9 +4,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { formatBRL } from "@/src/lib/format";
+import { getAuthToken } from "@/src/lib/api";
 import { colors, radius, space } from "@/src/lib/theme";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+const authH = (): Record<string, string> => {
+  const t = getAuthToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+};
 
 export default function Relatorio() {
   const router = useRouter();
@@ -18,11 +23,12 @@ export default function Relatorio() {
 
   const load = useCallback(async () => {
     try {
+      const h = { headers: authH() };
       const [s, di, dv, pg] = await Promise.all([
-        fetch(`${BASE}/api/dashboard`).then((r) => r.json()),
-        fetch(`${BASE}/api/dividas`).then((r) => r.json()),
-        fetch(`${BASE}/api/devedores`).then((r) => r.json()),
-        fetch(`${BASE}/api/dividas-pagas`).then((r) => r.json()),
+        fetch(`${BASE}/api/dashboard`, h).then((r) => r.json()),
+        fetch(`${BASE}/api/dividas`, h).then((r) => r.json()),
+        fetch(`${BASE}/api/devedores`, h).then((r) => r.json()),
+        fetch(`${BASE}/api/dividas-pagas`, h).then((r) => r.json()),
       ]);
       setStats(s); setDividas(di); setDevedores(dv); setPagas(pg);
     } finally { setLoading(false); }
@@ -88,7 +94,10 @@ export default function Relatorio() {
           <View style={s.card}>
             <Text style={s.eyebrow}>RECEITAS & DESPESAS</Text>
             <Row label="Juros do mês" value={formatBRL(stats?.mes_juros ?? 0)} accent />
-            <Row label="Juros recebidos (total)" value={formatBRL(stats?.juros_total ?? 0)} accent />
+            <Row label="Juros recebidos (total)" value={formatBRL(stats?.juros_recebido_consolidado ?? 0)} accent />
+            <Row label="Juros a receber" value={formatBRL(stats?.juros_a_receber_consolidado ?? 0)} warning />
+            <Row label="Cheques recebidos" value={`${stats?.cheques_recebidos_qtd ?? 0} · ${formatBRL(stats?.cheques_recebidos_face ?? 0)}`} accent />
+            <Row label="Empréstimos quitados" value={`${stats?.emp_quitado_qtd ?? 0} · ${formatBRL(stats?.emp_quitado_total ?? 0)}`} accent />
             <Row label="Despesas (operações)" value={formatBRL(stats?.despesas_total ?? 0)} danger />
             <Row label="Despesas pagas" value={formatBRL(stats?.mov_despesa ?? 0)} danger />
             <Row label="Despesas a pagar" value={formatBRL(stats?.mov_despesa_a_pagar ?? 0)} warning />

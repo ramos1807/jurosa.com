@@ -289,6 +289,20 @@ export const api = {
 
   dashboard: (): Promise<DashboardStats> => afetch(url("/dashboard")).then(handle),
 
+  dividasPagas: (): Promise<{
+    total: number;
+    qtd: number;
+    items: Array<{
+      type: "cheque" | "emprestimo";
+      id: string;
+      client_name: string;
+      valor: number;
+      juros: number;
+      data: string;
+      label: string;
+    }>;
+  }> => afetch(url("/dividas-pagas")).then(handle),
+
   devedores: (): Promise<{
     total_devedores: number;
     qtd_clientes: number;

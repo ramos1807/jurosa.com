@@ -1256,6 +1256,9 @@ async def dashboard():
         "cheques_qtd": len(ops),
         "cheques_recebidos_face": round(cheques_recebidos_face, 2),
         "cheques_recebidos_qtd": cheques_recebidos_qtd,
+        "emp_quitado_total": round(emp_quitado_total, 2),
+        "emp_quitado_juros": round(emp_quitado_juros, 2),
+        "emp_quitado_qtd": sum(1 for e in emps if e.get("status") == "quitado"),
         "cheques_aberto_face": round(cheques_aberto_face, 2),
         "cheques_aberto_qtd": cheques_aberto_qtd,
         # empréstimos
