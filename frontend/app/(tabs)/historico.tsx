@@ -24,6 +24,10 @@ type DividaItem = {
   client_name: string;
   valor: number;
   juros: number;
+  juros_atraso?: number;
+  juros_hoje?: number;
+  valor_com_juros?: number;
+  dias_atraso?: number;
   vencimento: string;
   dias_para_vencer: number;
   vencido: boolean;
@@ -33,9 +37,13 @@ type DividaItem = {
 
 export default function Historico() {
   const router = useRouter();
-  const [data, setData] = useState<{ total_aberto: number; total_vencido: number; qtd: number; items: DividaItem[] } | null>(
-    null,
-  );
+  const [data, setData] = useState<{
+    total_aberto: number;
+    total_vencido: number;
+    total_juros_hoje?: number;
+    qtd: number;
+    items: DividaItem[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -153,12 +161,12 @@ export default function Historico() {
                 <View style={styles.row}>
                   <View style={styles.col}>
                     <Text style={styles.colLabel}>Valor</Text>
-                    <Text style={styles.colValue}>{formatBRL(item.valor)}</Text>
+                    <Text style={styles.colValue}>{formatBRL(item.valor_com_juros ?? item.valor)}</Text>
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.colLabel}>Juros</Text>
                     <Text style={[styles.colValue, { color: colors.primary }]}>
-                      {formatBRL(item.juros)}
+                      {formatBRL(item.juros_hoje ?? item.juros)}
                     </Text>
                   </View>
                 </View>

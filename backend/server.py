@@ -1539,7 +1539,11 @@ async def delete_emprestimo(eid: str):
 # Dashboard
 @protected_router.get("/dividas")
 async def dividas():
-    """Lista unificada de cheques abertos + empréstimos abertos ordenada por vencimento."""
+    """Lista unificada de cheques abertos + empréstimos abertos ordenada por vencimento.
+
+    Cada item inclui `juros_hoje` (juros do período + juros de mora pelos dias vencidos)
+    e `valor_com_juros` (valor a receber hoje, com juros de mora se vencido).
+    """
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
     emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
     clients = await db.clients.find({}, {"_id": 0}).to_list(2000)
@@ -1553,6 +1557,25 @@ async def dividas():
                 continue
             venc = _parse_date(ch.get("vencimento"))
             dias_para_vencer = (venc - today).days
+            dias_atraso = max(0, -dias_para_vencer)
+            # Juros de mora pelo dias de atraso
+            face = float(ch.get("valor", 0) or 0)
+            juros_periodo = float(ch.get("juros", 0) or 0)
+            juros_pago = float(ch.get("juros_pago", 0) or 0)
+            juros_atraso = 0.0
+            if dias_atraso > 0:
+                try:
+                    juros_atraso = calcular_juros(
+                        face,
+                        dias_atraso,
+                        float(o.get("taxa", 0) or 0),
+                        o.get("tipo_juros", "simples"),
+                        o.get("periodo_taxa", "mensal"),
+                    )
+                except Exception:
+                    juros_atraso = 0.0
+            juros_hoje = round(juros_periodo + juros_atraso, 2)
+            valor_com_juros = round(face + juros_atraso, 2)  # face já embute o juros do período
             items.append({
                 "type": "cheque",
                 "op_id": o.get("id"),
@@ -1561,11 +1584,15 @@ async def dividas():
                 "client_id": o.get("client_id"),
                 "client_name": o.get("client_name") or "Sem cliente",
                 "telefone": tel_by_id.get(o.get("client_id"), ""),
-                "valor": ch.get("valor", 0),
-                "juros": ch.get("juros", 0),
-                "juros_pago": ch.get("juros_pago", 0),
+                "valor": face,
+                "juros": juros_periodo,
+                "juros_pago": juros_pago,
+                "juros_atraso": round(juros_atraso, 2),
+                "juros_hoje": juros_hoje,
+                "valor_com_juros": valor_com_juros,
                 "vencimento": ch.get("vencimento"),
                 "dias_para_vencer": dias_para_vencer,
+                "dias_atraso": dias_atraso,
                 "vencido": dias_para_vencer < 0,
                 "label": f"Cheque {ch.get('numero') or ''}".strip(),
                 "observacao": ch.get("observacao", ""),
@@ -1576,29 +1603,56 @@ async def dividas():
             continue
         venc = _parse_date(e.get("data_vencimento"))
         dias_para_vencer = (venc - today).days
+        dias_atraso = max(0, -dias_para_vencer)
+        principal = float(e.get("valor_principal", 0) or 0)
+        juros_periodo = float(e.get("juros_total", 0) or 0)
+        juros_pago = float(e.get("juros_pago", 0) or 0)
+        juros_atraso = 0.0
+        if dias_atraso > 0:
+            try:
+                juros_atraso = calcular_juros(
+                    principal,
+                    dias_atraso,
+                    float(e.get("taxa", 0) or 0),
+                    e.get("tipo_juros", "simples"),
+                    e.get("periodo_taxa", "mensal"),
+                )
+            except Exception:
+                juros_atraso = 0.0
+        # juros_hoje = juros total do período + juros de mora (desconta o que já foi pago do período)
+        juros_pendente_periodo = max(0.0, juros_periodo - juros_pago) if juros_pago > 0 else juros_periodo
+        juros_hoje = round(juros_pendente_periodo + juros_atraso, 2)
+        valor_com_juros = round(principal + juros_hoje, 2)
         items.append({
             "type": "emprestimo",
             "id": e.get("id"),
             "client_id": e.get("client_id"),
             "client_name": e.get("client_name") or "Sem cliente",
             "telefone": tel_by_id.get(e.get("client_id"), ""),
-            "valor": e.get("valor_total", 0),
-            "principal": e.get("valor_principal", 0),
-            "juros": e.get("juros_total", 0),
-            "juros_pago": e.get("juros_pago", 0),
+            "valor": float(e.get("valor_total", 0) or 0),
+            "principal": principal,
+            "juros": juros_periodo,
+            "juros_pago": juros_pago,
+            "juros_atraso": round(juros_atraso, 2),
+            "juros_hoje": juros_hoje,
+            "valor_com_juros": valor_com_juros,
             "vencimento": e.get("data_vencimento"),
             "dias_para_vencer": dias_para_vencer,
+            "dias_atraso": dias_atraso,
             "vencido": dias_para_vencer < 0,
             "label": f"Empréstimo · {e.get('prazo_dias')}d",
             "observacao": e.get("observacoes", ""),
         })
 
     items.sort(key=lambda x: (x["vencimento"], x["client_name"]))
-    total_aberto = round(sum(i["valor"] for i in items), 2)
-    total_vencido = round(sum(i["valor"] for i in items if i["vencido"]), 2)
+    # Totais agora consideram valor_com_juros (que já inclui juros de mora)
+    total_aberto = round(sum(i["valor_com_juros"] for i in items), 2)
+    total_vencido = round(sum(i["valor_com_juros"] for i in items if i["vencido"]), 2)
+    total_juros_hoje = round(sum(i["juros_hoje"] for i in items), 2)
     return {
         "total_aberto": total_aberto,
         "total_vencido": total_vencido,
+        "total_juros_hoje": total_juros_hoje,
         "qtd": len(items),
         "items": items,
     }
