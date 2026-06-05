@@ -504,6 +504,18 @@ export default function EmprestimoDetalhe() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.suggestBtn}
+                onPress={() => {
+                  // Juros equivalente a 30 dias = juros do período padrão (prazo)
+                  // Para taxa mensal, são exatamente 30 dias do principal × taxa
+                  if (!emp) return;
+                  const j30 = (emp.valor_principal || 0) * ((emp.taxa || 0) / 100);
+                  setRecValor(j30.toFixed(2).replace(".", ","));
+                }}
+              >
+                <Text style={styles.suggestText}>30 dias</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.suggestBtn}
                 onPress={() => setRecValor((jurosUsadoHoje.juros / 2).toFixed(2).replace(".", ","))}
               >
                 <Text style={styles.suggestText}>50%</Text>

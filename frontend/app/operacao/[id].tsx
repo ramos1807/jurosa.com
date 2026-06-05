@@ -530,6 +530,34 @@ export default function OperacaoDetalhe() {
               • Menor → recebe parcial e o cheque continua acumulando juros do restante
             </Text>
 
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+              <TouchableOpacity
+                style={styles.recSuggestBtn}
+                onPress={() => {
+                  // 30 dias = valor_face × taxa/100 (taxa mensal exata para 30 dias)
+                  if (recIdx == null || !op) return;
+                  const ch = op.cheques[recIdx];
+                  if (!ch) return;
+                  const j30 = (ch.valor || 0) * ((op.taxa || 0) / 100);
+                  setRecValor(j30.toFixed(2).replace(".", ","));
+                }}
+              >
+                <Text style={styles.recSuggestText}>30 dias</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.recSuggestBtn}
+                onPress={() => {
+                  if (recIdx == null || !op) return;
+                  const ch = op.cheques[recIdx];
+                  if (!ch) return;
+                  const j15 = (ch.valor || 0) * ((op.taxa || 0) / 100) / 2;
+                  setRecValor(j15.toFixed(2).replace(".", ","));
+                }}
+              >
+                <Text style={styles.recSuggestText}>15 dias</Text>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity
               style={[styles.recBtn, recSaving && { opacity: 0.6 }]}
               onPress={confirmarReceberJuros}
@@ -583,6 +611,8 @@ const styles = StyleSheet.create({
   recInput: { backgroundColor: colors.inputBg, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 16 },
   recBtn: { backgroundColor: colors.primary, paddingVertical: 14, borderRadius: radius.md, alignItems: "center" },
   recBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
+  recSuggestBtn: { flex: 1, paddingVertical: 10, alignItems: "center", borderRadius: radius.md, borderWidth: 1, borderColor: "rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.08)" },
+  recSuggestText: { color: colors.primary, fontWeight: "700", fontSize: 12 },
   safe: { flex: 1, backgroundColor: colors.bg },
   topBar: {
     flexDirection: "row",
