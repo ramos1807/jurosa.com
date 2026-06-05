@@ -1666,9 +1666,9 @@ async def dividas():
                 )
             except Exception:
                 juros_atraso = 0.0
-        # juros_hoje = juros total do período + juros de mora (desconta o que já foi pago do período)
-        juros_pendente_periodo = max(0.0, juros_periodo - juros_pago) if juros_pago > 0 else juros_periodo
-        juros_hoje = round(juros_pendente_periodo + juros_atraso, 2)
+        # juros_hoje = juros do período atual + juros de mora (não subtrai juros_pago,
+        # pois ele representa pagamentos de períodos ANTERIORES já fechados)
+        juros_hoje = round(juros_periodo + juros_atraso, 2)
         valor_com_juros = round(principal + juros_hoje, 2)
         items.append({
             "type": "emprestimo",
