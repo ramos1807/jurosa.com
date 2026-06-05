@@ -39,6 +39,9 @@ type Stats = {
   juros_a_receber_consolidado: number;
   cheques_juros: number;
   emprestimos_juros: number;
+  juros_atraso_total?: number;
+  cheques_juros_atraso?: number;
+  emprestimos_juros_atraso?: number;
 };
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -240,6 +243,16 @@ export default function Dashboard() {
             <Text style={[s.hint, { marginTop: 6 }]}>
               Cheques: {formatBRL(stats?.cheques_juros ?? 0)} · Empréstimos: {formatBRL(stats?.emprestimos_juros ?? 0)} · Toque pra ver por mês
             </Text>
+            {(stats?.juros_atraso_total ?? 0) > 0 && (
+              <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+                <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
+                  ⚠️ Juros de atraso (mora): {formatBRL(stats?.juros_atraso_total ?? 0)}
+                </Text>
+                <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                  Acumulado dia-a-dia das dívidas vencidas (já somado acima)
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
 
           {/* Juros do mês */}

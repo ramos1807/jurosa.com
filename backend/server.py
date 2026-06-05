@@ -1419,6 +1419,10 @@ async def dashboard():
     cheques_recebidos_qtd = 0
     cheques_aberto_qtd = 0
     cheques_juros_pago = 0.0
+    today_date = datetime.now(timezone.utc).date()
+    # === JUROS DE ATRASO/MORA (proporcional aos dias vencidos) ===
+    cheques_juros_atraso = 0.0
+    emp_juros_atraso = 0.0
     for o in ops:
         for ch in o.get("cheques", []):
             cheques_juros_pago += ch.get("juros_pago", 0) or 0
@@ -1429,6 +1433,21 @@ async def dashboard():
                 cheques_aberto_face += ch.get("valor", 0)
                 cheques_aberto_liquido += ch.get("liquido", 0) or 0
                 cheques_aberto_qtd += 1
+                # Calcula juros extra pelos dias vencidos do cheque
+                try:
+                    venc_ch = _parse_date(ch.get("vencimento"))
+                    dias_atraso_ch = max(0, (today_date - venc_ch).days)
+                    if dias_atraso_ch > 0:
+                        juros_atraso_ch = calcular_juros(
+                            float(ch.get("valor", 0) or 0),
+                            dias_atraso_ch,
+                            float(o.get("taxa", 0) or 0),
+                            o.get("tipo_juros", "simples"),
+                            o.get("periodo_taxa", "mensal"),
+                        )
+                        cheques_juros_atraso += juros_atraso_ch
+                except Exception:
+                    pass
 
     # Empréstimos
     emp_principal = sum(e.get("valor_principal", 0) for e in emps)
@@ -1439,6 +1458,27 @@ async def dashboard():
     emp_quitado_total = sum(e.get("valor_total", 0) for e in emps if e.get("status") == "quitado")
     emp_quitado_juros = sum(e.get("juros_total", 0) for e in emps if e.get("status") == "quitado")
     emp_juros_pago = sum(e.get("juros_pago", 0) or 0 for e in emps)
+
+    # Juros extra de empréstimos vencidos (proporcional aos dias além da data_vencimento)
+    for e in emps:
+        if e.get("status") != "aberto":
+            continue
+        try:
+            venc_e = _parse_date(e.get("data_vencimento"))
+            dias_atraso_e = max(0, (today_date - venc_e).days)
+            if dias_atraso_e > 0:
+                juros_atraso_e = calcular_juros(
+                    float(e.get("valor_principal", 0) or 0),
+                    dias_atraso_e,
+                    float(e.get("taxa", 0) or 0),
+                    e.get("tipo_juros", "simples"),
+                    e.get("periodo_taxa", "mensal"),
+                )
+                emp_juros_atraso += juros_atraso_e
+        except Exception:
+            pass
+
+    juros_atraso_total = round(cheques_juros_atraso + emp_juros_atraso, 2)
 
     capital_emprestado = round(op_total_liquido + emp_principal, 2)
     saldo_a_receber = round(cheques_aberto_face + emp_aberto_principal + emp_aberto_juros, 2)
@@ -1465,11 +1505,12 @@ async def dashboard():
     # Capital REALMENTE na rua = cash que saiu (cheques pelo líquido + emp pelo principal)
     valor_emprestado_bruto = round(cheques_aberto_liquido + emp_aberto_principal, 2)
     # Valor a receber bruto = o que o cliente vai pagar (cheques pela face + emp pelo valor total)
+    # + os juros de atraso (mora) que vão se acumulando dia após dia das dívidas vencidas.
     emp_aberto_valor_total = sum(
         (e.get("valor_principal", 0) or 0) + (e.get("juros_total", 0) or 0)
         for e in emps if e.get("status") == "aberto"
     )
-    valor_a_receber_bruto = round(cheques_aberto_face + emp_aberto_valor_total, 2)
+    valor_a_receber_bruto = round(cheques_aberto_face + emp_aberto_valor_total + juros_atraso_total, 2)
 
     # === SALDO DISPONÍVEL (regime de CAIXA — entradas reais vs saídas reais) ===
     # Cheques: damos `liquido` (face − juros) ao criar, recebemos `valor` (face) ao quitar.
@@ -1519,18 +1560,18 @@ async def dashboard():
 
     total_clients = await db.clients.count_documents({})
 
-    # === JUROS CONSOLIDADO (cheques + empréstimos) ===
-    juros_total_consolidado = round(op_total_juros + emp_juros, 2)
+    # === JUROS CONSOLIDADO (cheques + empréstimos + juros de atraso/mora) ===
+    juros_total_consolidado = round(op_total_juros + emp_juros + juros_atraso_total, 2)
     juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago + emp_quitado_juros, 2)
     juros_a_receber_consolidado = round(
         sum(
             (ch.get("juros", 0) or 0) - (ch.get("juros_pago", 0) or 0)
             for o in ops for ch in o.get("cheques", [])
             if not ch.get("recebido")
-        ) + emp_aberto_juros,
+        ) + emp_aberto_juros + juros_atraso_total,
         2,
     )
-    # A receber bruto já foi calculado no bloco acima (cheques pela face + emp pelo valor_total)
+    # A receber bruto já foi calculado no bloco acima (cheques pela face + emp pelo valor_total + juros de atraso)
 
     return {
         # capital
@@ -1578,6 +1619,10 @@ async def dashboard():
         "juros_total_consolidado": juros_total_consolidado,
         "juros_recebido_consolidado": juros_recebido_consolidado,
         "juros_a_receber_consolidado": juros_a_receber_consolidado,
+        # Juros de atraso (mora) gerado dia-a-dia das dívidas vencidas (já incluído nos consolidados)
+        "juros_atraso_total": juros_atraso_total,
+        "cheques_juros_atraso": round(cheques_juros_atraso, 2),
+        "emprestimos_juros_atraso": round(emp_juros_atraso, 2),
     }
 
 
