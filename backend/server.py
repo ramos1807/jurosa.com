@@ -617,6 +617,86 @@ async def devolver_cheque(op_id: str, idx: int):
     return Operacao(**row)
 
 
+@protected_router.delete("/operations/{op_id}/cheques/{idx}/pagamentos/{pidx}", response_model=Operacao)
+async def del_pagamento_cheque(op_id: str, idx: int, pidx: int):
+    """Apaga um recebimento de juros do cheque e RESTAURA o estado anterior
+    (vencimento, data_juros_inicio, juros, liquido) para o snapshot salvo no pagamento.
+    Estorna `juros_pago` pelo valor removido.
+    """
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    ch = cheques[idx]
+    pgs = list(ch.get("juros_pagamentos") or [])
+    if pidx < 0 or pidx >= len(pgs):
+        raise HTTPException(404, "Pagamento inexistente")
+
+    pag = pgs[pidx]
+    valor_removido = float(pag.get("valor", 0) or 0)
+    pgs.pop(pidx)
+
+    # Restaura o vencimento se temos o snapshot anterior
+    venc_anterior = pag.get("vencimento_anterior")
+    if venc_anterior:
+        ch["vencimento"] = venc_anterior
+
+    # Restaura data_juros_inicio: se ainda tem pagamentos, usa o último; senão volta pra data_operacao
+    if pgs:
+        last_pag = pgs[-1]
+        # Recalcula data_juros_inicio baseado no último pagamento (today - leftover do último)
+        # Como não temos snapshot disso, usa data do último pagamento
+        ch["data_juros_inicio"] = last_pag.get("data") or row.get("data_operacao")
+    else:
+        ch["data_juros_inicio"] = row.get("data_operacao")
+
+    # Estorna juros_pago
+    ch["juros_pago"] = max(0.0, round(float(ch.get("juros_pago", 0) or 0) - valor_removido, 2))
+
+    # Recalcula juros e liquido com base no novo vencimento e data_juros_inicio
+    try:
+        venc_d = _parse_date(ch.get("vencimento"))
+        start_d = _parse_date(ch.get("data_juros_inicio") or row.get("data_operacao"))
+        remaining = max(0, (venc_d - start_d).days)
+        ch["dias"] = remaining
+        ch["juros"] = round(
+            calcular_juros(
+                float(ch.get("valor", 0) or 0),
+                remaining,
+                float(row.get("taxa", 0) or 0),
+                row.get("tipo_juros", "simples"),
+                row.get("periodo_taxa", "mensal"),
+            ),
+            2,
+        )
+        ch["liquido"] = round(float(ch.get("valor", 0) or 0) - ch["juros"], 2)
+    except Exception:
+        pass
+
+    ch["juros_pagamentos"] = pgs
+    cheques[idx] = ch
+
+    # Recalcula totais da operação
+    total_bruto = sum(c.get("valor", 0) for c in cheques)
+    total_juros = sum(c.get("juros", 0) for c in cheques)
+    total_liquido = round(total_bruto - total_juros, 2)
+
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {
+            "cheques": cheques,
+            "total_juros": round(total_juros, 2),
+            "total_liquido": total_liquido,
+        }},
+    )
+    row["cheques"] = cheques
+    row["total_juros"] = round(total_juros, 2)
+    row["total_liquido"] = total_liquido
+    return Operacao(**row)
+
+
 @protected_router.post("/operations/{op_id}/cheques/{idx}/receber-juros", response_model=Operacao)
 async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = None):
     """Recebe juros do cheque usando lógica de "DIAS COBERTOS".

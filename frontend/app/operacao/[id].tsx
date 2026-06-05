@@ -483,6 +483,51 @@ export default function OperacaoDetalhe() {
                     Juros já pagos: {formatBRL(c.juros_pago || 0)}
                   </Text>
                 )}
+                {Array.isArray((c as any).juros_pagamentos) && (c as any).juros_pagamentos.length > 0 && (
+                  <View style={{ marginTop: 8, paddingTop: 8, borderTopColor: colors.border, borderTopWidth: 1 }}>
+                    <Text style={[styles.jurosPagoLabel, { marginBottom: 6 }]}>HISTÓRICO DE RECEBIMENTOS</Text>
+                    {(c as any).juros_pagamentos.map((p: any, pi: number) => (
+                      <View key={pi} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6, borderBottomColor: colors.border, borderBottomWidth: pi < (c as any).juros_pagamentos.length - 1 ? 1 : 0 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: colors.textPrimary, fontSize: 12, fontWeight: "600" }}>
+                            {isoToBrDate(p.data)} · {formatBRL(p.valor)}
+                          </Text>
+                          <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                            {p.dias_cobertos ?? 0} dias cobertos
+                            {p.vencimento_anterior && p.vencimento_novo ? ` · Venc ${isoToBrDate(p.vencimento_anterior)} → ${isoToBrDate(p.vencimento_novo)}` : ""}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => {
+                            Alert.alert(
+                              "Apagar este recebimento?",
+                              "Vai estornar o valor recebido e voltar o vencimento do cheque pra data anterior.",
+                              [
+                                { text: "Cancelar", style: "cancel" },
+                                {
+                                  text: "Apagar",
+                                  style: "destructive",
+                                  onPress: async () => {
+                                    try {
+                                      const next = await api.deletePagamentoCheque(op.id, i, pi);
+                                      setOp(next);
+                                    } catch (e: any) {
+                                      Alert.alert("Erro", e?.message ?? "Falha ao apagar recebimento");
+                                    }
+                                  },
+                                },
+                              ],
+                            );
+                          }}
+                          testID={`del-pg-cheque-${i}-${pi}`}
+                          style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderColor: "rgba(239,68,68,0.3)", borderWidth: 1 }}
+                        >
+                          <Ionicons name="trash-outline" size={14} color={colors.danger} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
               </View>
             </View>
           ))}
