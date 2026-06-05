@@ -1952,13 +1952,28 @@ async def dashboard():
 
     # Capital REALMENTE na rua = cash que saiu (cheques pelo líquido + emp pelo principal)
     valor_emprestado_bruto = round(cheques_aberto_liquido + emp_aberto_principal, 2)
-    # Valor a receber bruto = o que o cliente vai pagar (cheques pela face + emp pelo valor total)
-    # + os juros de atraso (mora) que vão se acumulando dia após dia das dívidas vencidas.
+    # Valor a receber bruto = o que o cliente AINDA vai pagar (cheques pela face + emp pelo valor total)
+    # + juros de atraso (mora) − o que já foi pago em juros parciais (não duplicar)
     emp_aberto_valor_total = sum(
         (e.get("valor_principal", 0) or 0) + (e.get("juros_total", 0) or 0)
         for e in emps if e.get("status") == "aberto"
     )
-    valor_a_receber_bruto = round(cheques_aberto_face + emp_aberto_valor_total + juros_atraso_total, 2)
+    emp_aberto_juros_pago_bruto = sum(e.get("juros_pago", 0) or 0 for e in emps if e.get("status") == "aberto")
+    cheques_aberto_juros_pago_bruto = sum(
+        ch.get("juros_pago", 0) or 0
+        for o in ops for ch in o.get("cheques", [])
+        if not ch.get("recebido")
+    )
+    valor_a_receber_bruto = round(
+        cheques_aberto_face
+        + emp_aberto_valor_total
+        + juros_atraso_total
+        - emp_aberto_juros_pago_bruto
+        - cheques_aberto_juros_pago_bruto,
+        2,
+    )
+    if valor_a_receber_bruto < 0:
+        valor_a_receber_bruto = 0.0
 
     # === SALDO DISPONÍVEL (regime de CAIXA — entradas reais vs saídas reais) ===
     # Cheques: damos `liquido` (face − juros) ao criar, recebemos `valor` (face) ao quitar.
