@@ -1108,7 +1108,23 @@ async def dashboard():
 
     # Valor emprestado (capital REAL que saiu do caixa)
     valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
-    saldo_disponivel = round(saldo_caixa + mov_aporte - mov_retirada - mov_despesa, 2)
+    # SALDO DISPONÍVEL: começa em ZERO. Só sobe com:
+    # - Aportes do dono
+    # - Recebimentos de cheques (face value)
+    # - Juros pagos pelos clientes (cheque + empréstimo)
+    # - Empréstimos quitados (capital de volta)
+    # Só desce com: retiradas e despesas pagas.
+    # O dinheiro emprestado AINDA aberto NÃO desconta o saldo — ele está rastreado em "Capital Emprestado (Dinheiro na Rua)".
+    saldo_disponivel = round(
+        (mov_aporte or 0)
+        + (cheques_recebidos_face or 0)        # face dos cheques que foram pagos
+        + (cheques_juros_pago or 0)            # juros pagos parcialmente em cheques abertos
+        + (emp_quitado_total or 0)             # principal + juros dos empréstimos quitados (volta tudo no caixa)
+        + (emp_juros_pago or 0)                # juros pagos em empréstimos ainda abertos
+        - (mov_retirada or 0)
+        - (mov_despesa or 0),
+        2,
+    )
 
     # Mês corrente
     now = datetime.now(timezone.utc)
