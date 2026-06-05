@@ -93,7 +93,7 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
 
   const [tipoJuros, setTipoJuros] = useState<"simples" | "composto">("simples");
   const [periodoTaxa, setPeriodoTaxa] = useState<"mensal" | "diaria">("mensal");
-  const [taxaText, setTaxaText] = useState("5,00");
+  const [taxaText, setTaxaText] = useState("0,00");
   const [dataOperacaoText, setDataOperacaoText] = useState(isoToBrDate(todayISO()));
   const [despesaText, setDespesaText] = useState("");
   const [observacoes, setObservacoes] = useState("");
