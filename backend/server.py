@@ -1179,12 +1179,17 @@ async def receber_juros_emprestimo(
     if valor_recebido <= 0:
         raise HTTPException(400, "Valor recebido precisa ser maior que zero")
 
-    # === DIAS COBERTOS (proporcional) ===
-    # Valor pago cobre N dias dos dias usados. Restante continua devendo.
+    # === PAGAMENTO PARCIAL — NÃO ALTERA VENCIMENTO ===
+    # O valor pago apenas reduz o saldo de juros a receber. Vencimento, data_emprestimo
+    # e juros_total permanecem como estão. O cliente continua devendo o restante do
+    # juros (incluindo os dias vencidos).
     dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
     leftover_dias = round(dias_usados - dias_cobertos)
-    nova_data_emprestimo = today - timedelta(days=leftover_dias)
-    nova_data_vencimento = nova_data_emprestimo + timedelta(days=novo_prazo)
+    # Mantém datas inalteradas
+    nova_data_emprestimo = row.get("data_emprestimo")
+    nova_data_vencimento = row.get("data_vencimento")
+    novo_juros_total = row.get("juros_total")
+    novo_prazo = int(row.get("prazo_dias", 30) or 30)
 
     novo_juros = calcular_juros(
         principal,
@@ -1642,9 +1647,10 @@ async def dividas():
                 )
             except Exception:
                 juros_atraso = 0.0
-        # juros_hoje = juros do período atual + juros de mora (não subtrai juros_pago,
-        # pois ele representa pagamentos de períodos ANTERIORES já fechados)
-        juros_hoje = round(juros_periodo + juros_atraso, 2)
+        # juros_hoje = juros do período + mora de atraso − juros já pago (parcial)
+        juros_hoje = round(juros_periodo + juros_atraso - juros_pago, 2)
+        if juros_hoje < 0:
+            juros_hoje = 0.0
         valor_com_juros = round(principal + juros_hoje, 2)
         items.append({
             "type": "emprestimo",

@@ -288,9 +288,9 @@ export default function EmprestimoDetalhe() {
       }
     }
     juros_atraso = Math.round(juros_atraso * 100) / 100;
-    // juros_hoje = juros do período atual + juros de mora (não subtrai juros_pago,
-    // que pode ser de períodos anteriores já fechados pela rolagem)
-    const juros_hoje = Math.round((emp.juros_total + juros_atraso) * 100) / 100;
+    // juros_hoje = juros do período + mora de atraso − juros_pago (pagamento parcial reduz o saldo)
+    const juros_hoje_raw = emp.juros_total + juros_atraso - (emp.juros_pago || 0);
+    const juros_hoje = Math.round(Math.max(0, juros_hoje_raw) * 100) / 100;
     const valor_com_juros = Math.round((emp.valor_principal + juros_hoje) * 100) / 100;
     return { juros_atraso, juros_hoje, valor_com_juros, dias_atraso };
   }, [emp]);
