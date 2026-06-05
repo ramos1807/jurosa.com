@@ -144,7 +144,7 @@ export default function Dashboard() {
             <Text style={[s.bigValue, { color: (stats?.saldo_disponivel ?? 0) >= 0 ? colors.primary : colors.danger }]} testID="saldo-disponivel">
               {formatBRL(stats?.saldo_disponivel ?? 0)}
             </Text>
-            <Text style={s.hint}>Capital disponível após retiradas e despesas</Text>
+            <Text style={s.hint}>Juros total − Capital na rua − retiradas − despesas</Text>
 
             <View style={s.actRow}>
               <TouchableOpacity style={[s.actBtn, { backgroundColor: "rgba(239,68,68,0.10)", borderColor: "rgba(239,68,68,0.3)" }]} onPress={() => setShowMov("retirada")} testID="btn-retirada">

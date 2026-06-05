@@ -1218,19 +1218,39 @@ async def dashboard():
 
     # Valor emprestado (capital REAL que saiu do caixa)
     valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
-    # SALDO DISPONÍVEL: começa em ZERO. Só sobe com:
-    # - Aportes do dono
-    # - Recebimentos de cheques (face value)
-    # - Juros pagos pelos clientes (cheque + empréstimo)
-    # - Empréstimos quitados (capital de volta)
-    # Só desce com: retiradas e despesas pagas.
-    # O dinheiro emprestado AINDA aberto NÃO desconta o saldo — ele está rastreado em "Capital Emprestado (Dinheiro na Rua)".
+
+    # === JUROS LIFETIME (regime de competência) ===
+    # Soma TODO juros já gerado: o que foi recebido + o que ainda vai vir.
+    # Cheques: cada cheque tem `juros` (a receber) e `juros_pago` (já recebido parcial).
+    # Empréstimos abertos: `juros_total` é juros do período atual + `juros_pago` é lifetime.
+    # Empréstimos quitados: apenas `juros_pago` (juros_total = última proporcional, já dentro de juros_pago).
+    juros_lifetime_cheques = 0.0
+    for o in ops:
+        for ch in o.get("cheques", []):
+            juros_lifetime_cheques += (ch.get("juros", 0) or 0) + (ch.get("juros_pago", 0) or 0)
+    juros_lifetime_emps = 0.0
+    for e in emps:
+        if e.get("status") == "quitado":
+            juros_lifetime_emps += e.get("juros_pago", 0) or 0
+        else:
+            juros_lifetime_emps += (e.get("juros_total", 0) or 0) + (e.get("juros_pago", 0) or 0)
+    juros_lifetime_total = round(juros_lifetime_cheques + juros_lifetime_emps, 2)
+
+    # SALDO DISPONÍVEL (regime de competência):
+    #   + Aportes do dono
+    #   + Juros TOTAL gerado (recebido + a receber) — já conta como ganho desde o cadastro
+    #   - Capital atualmente na rua (cheques abertos pela face + emp abertos pelo principal)
+    #   - Retiradas
+    #   - Despesas pagas
+    #
+    # Exemplo: empresta R$ 4.000 com R$ 685 de juros.
+    #   saldo = 0 + 685 - 4000 = -R$ 3.315 (capital na rua sem o juros futuro)
+    # Quando o cliente paga, o empréstimo vira "quitado", capital sai da rua,
+    # e o saldo passa pra +685 (o lucro fica disponível).
     saldo_disponivel = round(
         (mov_aporte or 0)
-        + (cheques_recebidos_face or 0)        # face dos cheques que foram pagos
-        + (cheques_juros_pago or 0)            # juros pagos parcialmente em cheques abertos
-        + (emp_quitado_total or 0)             # principal + juros dos empréstimos quitados (volta tudo no caixa)
-        + (emp_juros_pago or 0)                # juros pagos em empréstimos ainda abertos
+        + juros_lifetime_total
+        - valor_emprestado_bruto
         - (mov_retirada or 0)
         - (mov_despesa or 0),
         2,
