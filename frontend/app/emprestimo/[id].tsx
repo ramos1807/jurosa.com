@@ -301,7 +301,7 @@ export default function EmprestimoDetalhe() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 140 }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl }}>
         <View style={[styles.heroCard, { borderColor: isOpen ? "rgba(245,158,11,0.4)" : "rgba(16,185,129,0.4)" }]}>
           <View style={styles.statusRow}>
             <Text style={styles.heroEyebrow}>VALOR A RECEBER</Text>
@@ -419,61 +419,62 @@ export default function EmprestimoDetalhe() {
           </View>
         )}
 
+        {/* Ações principais (dentro do ScrollView, NÃO fixas no rodapé) */}
+        <View style={styles.actionsBlock}>
+          {isOpen && (
+            <>
+              <TouchableOpacity
+                style={styles.recJurosBtn}
+                onPress={onReceberJuros}
+                disabled={acting}
+                testID="emp-receber-juros"
+              >
+                <Ionicons name="trending-up" size={16} color={colors.warning} />
+                <Text style={styles.recJurosText}>Receber só os juros (rolagem)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
+                onPress={onAmortizar}
+                disabled={acting}
+                testID="emp-amortizar"
+              >
+                <Ionicons name="arrow-down-circle" size={16} color="#60a5fa" />
+                <Text style={[styles.recJurosText, { color: "#60a5fa" }]}>Amortizar capital</Text>
+              </TouchableOpacity>
+            </>
+          )}
+          <TouchableOpacity
+            style={[
+              styles.toggleBtn,
+              { backgroundColor: isOpen ? colors.primary : colors.surfaceElevated },
+              acting && { opacity: 0.6 },
+            ]}
+            disabled={acting}
+            onPress={toggleStatus}
+            testID="emp-toggle"
+          >
+            {acting ? (
+              <ActivityIndicator color={isOpen ? "#0a0a0a" : colors.textPrimary} />
+            ) : (
+              <>
+                <Ionicons
+                  name={isOpen ? "checkmark-done" : "refresh"}
+                  size={20}
+                  color={isOpen ? "#0a0a0a" : colors.textPrimary}
+                />
+                <Text style={[styles.toggleText, { color: isOpen ? "#0a0a0a" : colors.textPrimary }]}>
+                  {isOpen ? "Marcar como Quitado" : "Reabrir Empréstimo"}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+
         <TouchableOpacity style={styles.deleteBtn} onPress={onDelete} testID="emp-delete">
           <Ionicons name="trash-outline" size={16} color={colors.danger} />
           <Text style={styles.deleteText}>Excluir empréstimo</Text>
         </TouchableOpacity>
       </ScrollView>
-
-      <View style={styles.footer}>
-        {isOpen && (
-          <>
-            <TouchableOpacity
-              style={styles.recJurosBtn}
-              onPress={onReceberJuros}
-              disabled={acting}
-              testID="emp-receber-juros"
-            >
-              <Ionicons name="trending-up" size={16} color={colors.warning} />
-              <Text style={styles.recJurosText}>Receber só os juros (rolagem)</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
-              onPress={onAmortizar}
-              disabled={acting}
-              testID="emp-amortizar"
-            >
-              <Ionicons name="arrow-down-circle" size={16} color="#60a5fa" />
-              <Text style={[styles.recJurosText, { color: "#60a5fa" }]}>Amortizar capital</Text>
-            </TouchableOpacity>
-          </>
-        )}
-        <TouchableOpacity
-          style={[
-            styles.toggleBtn,
-            { backgroundColor: isOpen ? colors.primary : colors.surfaceElevated },
-            acting && { opacity: 0.6 },
-          ]}
-          disabled={acting}
-          onPress={toggleStatus}
-          testID="emp-toggle"
-        >
-          {acting ? (
-            <ActivityIndicator color={isOpen ? "#0a0a0a" : colors.textPrimary} />
-          ) : (
-            <>
-              <Ionicons
-                name={isOpen ? "checkmark-done" : "refresh"}
-                size={20}
-                color={isOpen ? "#0a0a0a" : colors.textPrimary}
-              />
-              <Text style={[styles.toggleText, { color: isOpen ? "#0a0a0a" : colors.textPrimary }]}>
-                {isOpen ? "Marcar como Quitado" : "Reabrir Empréstimo"}
-              </Text>
-            </>
-          )}
-        </TouchableOpacity>
-      </View>
 
       <Modal visible={showEdit} animationType="slide" transparent onRequestClose={() => setShowEdit(false)}>
         <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -740,6 +741,8 @@ const styles = StyleSheet.create({
   summaryMini: { padding: 10, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg },
   summaryMiniLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase" },
   summaryMiniValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 4 },
+  // Bloco de ações DENTRO do ScrollView (rolável junto com o conteúdo)
+  actionsBlock: { gap: 10, marginTop: space.md, marginBottom: space.md },
   footer: {
     position: "absolute",
     left: 0,
