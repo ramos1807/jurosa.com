@@ -212,7 +212,7 @@ export default function Dashboard() {
           {/* Juros Consolidado (Cheques + Empréstimos) */}
           <TouchableOpacity
             style={s.card}
-            onPress={() => router.push("/tabela-juros")}
+            onPress={() => router.push("/juros-mensal")}
             testID="card-juros-consolidado"
             activeOpacity={0.85}
           >
@@ -238,7 +238,7 @@ export default function Dashboard() {
               </View>
             </View>
             <Text style={[s.hint, { marginTop: 6 }]}>
-              Cheques: {formatBRL(stats?.cheques_juros ?? 0)} · Empréstimos: {formatBRL(stats?.emprestimos_juros ?? 0)} · Toque pra ver tabela
+              Cheques: {formatBRL(stats?.cheques_juros ?? 0)} · Empréstimos: {formatBRL(stats?.emprestimos_juros ?? 0)} · Toque pra ver por mês
             </Text>
           </TouchableOpacity>
 

@@ -289,6 +289,22 @@ export const api = {
 
   dashboard: (): Promise<DashboardStats> => afetch(url("/dashboard")).then(handle),
 
+  jurosPorMes: (): Promise<{
+    total: number;
+    meses: Array<{
+      mes: string;
+      juros: number;
+      qtd: number;
+      items: Array<{
+        tipo: "cheque" | "emprestimo";
+        cliente: string;
+        valor: number;
+        data: string;
+        detalhe: string;
+      }>;
+    }>;
+  }> => afetch(url("/juros-por-mes")).then(handle),
+
   criarMovimento: (body: { tipo: "aporte" | "retirada" | "despesa"; valor: number; descricao?: string; vencimento?: string | null; pago?: boolean }) =>
     afetch(url("/movimentos"), {
       method: "POST",

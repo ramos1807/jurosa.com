@@ -907,6 +907,97 @@ async def dividas_pagas():
     return {"total": total, "qtd": len(items), "items": items}
 
 
+@protected_router.get("/juros-por-mes")
+async def juros_por_mes():
+    """Agrega juros recebidos por mês (ano-mes), unindo cheques + empréstimos.
+
+    Para empréstimos usa o array `juros_pagamentos` que registra cada recebimento.
+    Para cheques usa `data_recebimento` (quando cheque foi recebido) e/ou
+    `data_juros_inicio` (para juros parciais recebidos), atribuindo o `juros_pago`.
+    """
+    from collections import defaultdict
+    ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
+    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+
+    # mes -> {juros: float, qtd: int, items: [{tipo, cliente, valor, data, detalhe}]}
+    grupos: dict[str, dict] = defaultdict(lambda: {"juros": 0.0, "qtd": 0, "items": []})
+
+    # Empréstimos: cada pagamento de juros tem data
+    for e in emps:
+        cliente = e.get("client_name") or "Sem cliente"
+        for p in (e.get("juros_pagamentos") or []):
+            data = p.get("data") or ""
+            if len(data) < 7:
+                continue
+            mes = data[:7]  # YYYY-MM
+            valor = p.get("valor", 0) or 0
+            grupos[mes]["juros"] += valor
+            grupos[mes]["qtd"] += 1
+            grupos[mes]["items"].append({
+                "tipo": "emprestimo",
+                "cliente": cliente,
+                "valor": round(valor, 2),
+                "data": data,
+                "detalhe": f"Empréstimo · {p.get('dias_usados', 0)}d" + (" · quitação" if p.get("tipo") == "quitacao" else ""),
+            })
+
+    # Cheques: usamos juros_pago e a melhor data disponível
+    for o in ops:
+        cliente = o.get("client_name") or "Sem cliente"
+        for ch in o.get("cheques", []):
+            juros_pago = ch.get("juros_pago", 0) or 0
+            if juros_pago <= 0:
+                # Cheque recebido sem juros parcial: usa o juros embutido (face - liquido)
+                if ch.get("recebido"):
+                    juros_total_ch = ch.get("juros", 0) or 0
+                    if juros_total_ch <= 0:
+                        continue
+                    data = ch.get("data_recebimento") or o.get("data_operacao") or ""
+                    if len(data) < 7:
+                        continue
+                    mes = data[:7]
+                    grupos[mes]["juros"] += juros_total_ch
+                    grupos[mes]["qtd"] += 1
+                    grupos[mes]["items"].append({
+                        "tipo": "cheque",
+                        "cliente": cliente,
+                        "valor": round(juros_total_ch, 2),
+                        "data": data,
+                        "detalhe": f"Cheque {ch.get('numero') or ''}".strip() + (" · antecipado" if ch.get("quitado_antecipado") else ""),
+                    })
+                continue
+            # Tem juros pago parcialmente: atribui ao mês do data_juros_inicio (último recebimento) ou data_recebimento
+            data = ch.get("data_juros_inicio") or ch.get("data_recebimento") or o.get("data_operacao") or ""
+            if len(data) < 7:
+                continue
+            mes = data[:7]
+            grupos[mes]["juros"] += juros_pago
+            grupos[mes]["qtd"] += 1
+            grupos[mes]["items"].append({
+                "tipo": "cheque",
+                "cliente": cliente,
+                "valor": round(juros_pago, 2),
+                "data": data,
+                "detalhe": f"Cheque {ch.get('numero') or ''} · juros parcial".strip(),
+            })
+
+    # Ordena mês desc e items dentro do mês desc por data
+    meses_ord = sorted(grupos.keys(), reverse=True)
+    resultado = []
+    total_geral = 0.0
+    for mes in meses_ord:
+        g = grupos[mes]
+        g["items"].sort(key=lambda x: x["data"] or "", reverse=True)
+        resultado.append({
+            "mes": mes,
+            "juros": round(g["juros"], 2),
+            "qtd": g["qtd"],
+            "items": g["items"],
+        })
+        total_geral += g["juros"]
+    return {"total": round(total_geral, 2), "meses": resultado}
+
+
 @protected_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
 async def reabrir_emprestimo(eid: str):
     res = await db.emprestimos.update_one(
