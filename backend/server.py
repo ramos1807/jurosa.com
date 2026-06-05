@@ -1216,9 +1216,9 @@ async def receber_juros_emprestimo(
             }
         ],
         "data_juros_recebido": today.isoformat(),
-        "data_emprestimo": nova_data_emprestimo.isoformat(),
+        "data_emprestimo": nova_data_emprestimo,
         "prazo_dias": novo_prazo,
-        "data_vencimento": nova_data_vencimento.isoformat(),
+        "data_vencimento": nova_data_vencimento,
         "juros_total": novo_juros,
         "valor_total": round(principal + novo_juros, 2),
     }
