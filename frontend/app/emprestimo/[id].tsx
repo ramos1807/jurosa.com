@@ -152,8 +152,9 @@ export default function EmprestimoDetalhe() {
 
   const onReceberJuros = () => {
     if (!emp) return;
-    // Abre o modal pra escolher o valor
-    setRecValor(jurosUsadoHoje.juros.toFixed(2).replace(".", ","));
+    // Abre o modal pré-preenchendo com o juros AINDA devido (descontando o que já foi pago)
+    const jurosRestante = Math.max(0, jurosUsadoHoje.juros - (emp.juros_pago || 0));
+    setRecValor(jurosRestante.toFixed(2).replace(".", ","));
     setShowRecJuros(true);
   };
 
@@ -589,7 +590,11 @@ export default function EmprestimoDetalhe() {
             <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
               <TouchableOpacity
                 style={[styles.suggestBtn]}
-                onPress={() => setRecValor(jurosUsadoHoje.juros.toFixed(2).replace(".", ","))}
+                onPress={() => {
+                  if (!emp) return;
+                  const restante = Math.max(0, jurosUsadoHoje.juros - (emp.juros_pago || 0));
+                  setRecValor(restante.toFixed(2).replace(".", ","));
+                }}
               >
                 <Text style={styles.suggestText}>Total devido</Text>
               </TouchableOpacity>
