@@ -171,6 +171,39 @@ export default function Dashboard() {
             </Text>
           </View>
 
+          {/* Juros Consolidado (Cheques + Empréstimos) */}
+          <TouchableOpacity
+            style={s.card}
+            onPress={() => router.push("/tabela-juros")}
+            testID="card-juros-consolidado"
+            activeOpacity={0.85}
+          >
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={s.eyebrowSmall}>JUROS TOTAL (CHEQUES + EMPRÉSTIMOS)</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+            </View>
+            <Text style={[s.midValue, { color: colors.primary }]} testID="juros-consolidado">
+              {formatBRL(stats?.juros_total_consolidado ?? 0)}
+            </Text>
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 6, flexWrap: "wrap" }}>
+              <View style={{ flex: 1, minWidth: 110 }}>
+                <Text style={s.hint}>✓ Recebido</Text>
+                <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
+                  {formatBRL(stats?.juros_recebido_consolidado ?? 0)}
+                </Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 110 }}>
+                <Text style={s.hint}>⌛ A receber</Text>
+                <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
+                  {formatBRL(stats?.juros_a_receber_consolidado ?? 0)}
+                </Text>
+              </View>
+            </View>
+            <Text style={[s.hint, { marginTop: 6 }]}>
+              Cheques: {formatBRL(stats?.cheques_juros ?? 0)} · Empréstimos: {formatBRL(stats?.emprestimos_juros ?? 0)} · Toque pra ver tabela
+            </Text>
+          </TouchableOpacity>
+
           {/* Juros do mês */}
           <View style={s.card}>
             <Text style={s.eyebrowSmall}>JUROS DO MÊS</Text>

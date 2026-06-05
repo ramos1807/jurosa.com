@@ -121,6 +121,10 @@ export type DashboardStats = {
   mes_juros: number;
   mes_operacoes: number;
   total_clientes: number;
+  // Juros consolidados (cheques + empréstimos)
+  juros_total_consolidado: number;
+  juros_recebido_consolidado: number;
+  juros_a_receber_consolidado: number;
 };
 
 export const api = {

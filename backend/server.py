@@ -1120,6 +1120,18 @@ async def dashboard():
 
     total_clients = await db.clients.count_documents({})
 
+    # === JUROS CONSOLIDADO (cheques + empréstimos) ===
+    juros_total_consolidado = round(op_total_juros + emp_juros, 2)
+    juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago + emp_quitado_juros, 2)
+    juros_a_receber_consolidado = round(
+        sum(
+            (ch.get("juros", 0) or 0) - (ch.get("juros_pago", 0) or 0)
+            for o in ops for ch in o.get("cheques", [])
+            if not ch.get("recebido")
+        ) + emp_aberto_juros,
+        2,
+    )
+
     return {
         # capital
         "capital_emprestado": capital_emprestado,
@@ -1158,6 +1170,10 @@ async def dashboard():
         "mes_juros": round(mes_juros, 2),
         "mes_operacoes": len(mes_ops) + len(mes_emps),
         "total_clientes": total_clients,
+        # === JUROS CONSOLIDADO ===
+        "juros_total_consolidado": juros_total_consolidado,
+        "juros_recebido_consolidado": juros_recebido_consolidado,
+        "juros_a_receber_consolidado": juros_a_receber_consolidado,
     }
 
 
