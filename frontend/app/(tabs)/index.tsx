@@ -364,8 +364,16 @@ export default function Dashboard() {
           </TouchableOpacity>
 
           {/* Movimentações resumo */}
-          <View style={s.card}>
-            <Text style={s.eyebrowSmall}>MOVIMENTAÇÕES</Text>
+          <TouchableOpacity
+            style={s.card}
+            onPress={() => router.push("/movimentos")}
+            testID="dash-movs-card"
+            activeOpacity={0.85}
+          >
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={s.eyebrowSmall}>MOVIMENTAÇÕES</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+            </View>
             <View style={s.movRow}>
               <View style={{ flex: 1 }}>
                 <Text style={s.movLabel}>Aportes</Text>
@@ -380,7 +388,8 @@ export default function Dashboard() {
                 <Text style={[s.movValue, { color: colors.warning }]}>{formatBRL(stats?.mov_despesa ?? 0)}</Text>
               </View>
             </View>
-          </View>
+            <Text style={[s.hint, { marginTop: 8 }]}>Toque pra ver, editar ou excluir aportes/retiradas</Text>
+          </TouchableOpacity>
         </>)}
       </ScrollView>
 
