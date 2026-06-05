@@ -165,48 +165,57 @@ export default function Dashboard() {
             </View>
           </View>
 
-          {/* Saldo Total (Disponível + A Receber Bruto) */}
-          <View style={[s.card, { borderColor: "rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.06)" }]} testID="card-saldo-total">
+          {/* RESUMO FINANCEIRO (unificado: Saldo + Capital na rua + A receber) */}
+          <View style={[s.card, { borderColor: "rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.06)" }]} testID="card-resumo">
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.eyebrowSmall}>SALDO TOTAL (DISPONÍVEL + A RECEBER)</Text>
-                <Text style={[s.midValue, { color: colors.primary, fontSize: 20 }]} testID="saldo-total">
-                  {formatBRL(((stats?.saldo_disponivel ?? 0) + (stats?.valor_a_receber_bruto ?? 0)))}
-                </Text>
-                <Text style={s.hint}>
-                  💰 {formatBRL(stats?.saldo_disponivel ?? 0)} disponível + {formatBRL(stats?.valor_a_receber_bruto ?? 0)} a receber
-                </Text>
-              </View>
-              <Ionicons name="wallet" size={28} color={colors.primary} />
+              <Text style={s.eyebrowSmall}>PATRIMÔNIO TOTAL</Text>
+              <Ionicons name="wallet" size={24} color={colors.primary} />
             </View>
-          </View>
-
-          {/* Capital emprestado e A Receber Bruto */}
-          <View style={s.card}>
-            <Text style={s.eyebrowSmall}>CAPITAL EMPRESTADO (DINHEIRO NA RUA)</Text>
-            <Text style={s.midValue} testID="valor-emprestado-bruto">
-              {formatBRL(stats?.valor_emprestado_bruto ?? 0)}
+            <Text style={[s.midValue, { color: colors.primary, fontSize: 26 }]} testID="patrimonio-total">
+              {formatBRL(((stats?.saldo_disponivel ?? 0) + (stats?.valor_a_receber_bruto ?? 0)))}
             </Text>
-            <Text style={s.hint}>
-              💵 Dinheiro que saiu do caixa · {(stats?.cheques_qtd ?? 0)} cheques · {(stats?.emprestimos_abertos ?? 0)} empréstimos
-            </Text>
+            <Text style={s.hint}>Disponível em caixa + A receber dos clientes</Text>
 
-            <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 10 }} />
+            <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 12 }} />
 
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.eyebrowSmall}>A RECEBER BRUTO</Text>
-                <Text style={s.hint}>Capital + Juros pendentes</Text>
+            {/* Linha 1: Disponível em caixa */}
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Ionicons name="cash" size={18} color={colors.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: "600" }}>Disponível em caixa</Text>
+                  <Text style={s.hint}>Entradas reais − saídas reais</Text>
+                </View>
               </View>
-              <Text
-                style={{
-                  color: colors.warning,
-                  fontFamily: "monospace",
-                  fontSize: 18,
-                  fontWeight: "800",
-                }}
-                testID="a-receber-bruto"
-              >
+              <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="saldo-disponivel">
+                {formatBRL(stats?.saldo_disponivel ?? 0)}
+              </Text>
+            </View>
+
+            {/* Linha 2: Capital na rua */}
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Ionicons name="trending-up" size={18} color={colors.textSecondary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: "600" }}>Capital na rua</Text>
+                  <Text style={s.hint}>{(stats?.cheques_qtd ?? 0)} cheques · {(stats?.emprestimos_abertos ?? 0)} empréstimos</Text>
+                </View>
+              </View>
+              <Text style={{ color: colors.textSecondary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="valor-emprestado-bruto">
+                {formatBRL(stats?.valor_emprestado_bruto ?? 0)}
+              </Text>
+            </View>
+
+            {/* Linha 3: A receber (já inclui o capital) */}
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                <Ionicons name="time" size={18} color={colors.warning} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: "600" }}>A receber (capital + juros)</Text>
+                  <Text style={s.hint}>Inclui mora dos vencidos</Text>
+                </View>
+              </View>
+              <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="a-receber-bruto">
                 {formatBRL(stats?.valor_a_receber_bruto ?? 0)}
               </Text>
             </View>
