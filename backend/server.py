@@ -1216,41 +1216,42 @@ async def dashboard():
     mov_despesa = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and m.get("pago", True))
     mov_despesa_a_pagar = sum(m.get("valor", 0) for m in movs if m.get("tipo") == "despesa" and not m.get("pago", True))
 
-    # Valor emprestado (capital REAL que saiu do caixa)
+    # Valor emprestado (capital REAL que está atualmente na rua)
     valor_emprestado_bruto = round(cheques_aberto_face + emp_aberto_principal, 2)
 
-    # === JUROS LIFETIME (regime de competência) ===
-    # Soma TODO juros já gerado: o que foi recebido + o que ainda vai vir.
-    # Cheques: cada cheque tem `juros` (a receber) e `juros_pago` (já recebido parcial).
-    # Empréstimos abertos: `juros_total` é juros do período atual + `juros_pago` é lifetime.
-    # Empréstimos quitados: apenas `juros_pago` (juros_total = última proporcional, já dentro de juros_pago).
-    juros_lifetime_cheques = 0.0
+    # === SALDO DISPONÍVEL (regime de CAIXA — entradas reais vs saídas reais) ===
+    # Cheques: damos `liquido` (face − juros) ao criar, recebemos `valor` (face) ao quitar.
+    #          Juros parcial pago é dinheiro que entra antes do recebimento total.
+    # Empréstimos: damos `valor_principal` ao criar, recebemos `juros_pago` ao longo
+    #              do tempo, e o principal volta quando quitado.
+    cheque_dado_total = 0.0
+    cheque_recebido_total = 0.0
     for o in ops:
         for ch in o.get("cheques", []):
-            juros_lifetime_cheques += (ch.get("juros", 0) or 0) + (ch.get("juros_pago", 0) or 0)
-    juros_lifetime_emps = 0.0
-    for e in emps:
-        if e.get("status") == "quitado":
-            juros_lifetime_emps += e.get("juros_pago", 0) or 0
-        else:
-            juros_lifetime_emps += (e.get("juros_total", 0) or 0) + (e.get("juros_pago", 0) or 0)
-    juros_lifetime_total = round(juros_lifetime_cheques + juros_lifetime_emps, 2)
+            cheque_dado_total += ch.get("liquido", 0) or 0
+            cheque_recebido_total += ch.get("juros_pago", 0) or 0
+            if ch.get("recebido"):
+                cheque_recebido_total += ch.get("valor", 0) or 0
 
-    # SALDO DISPONÍVEL (regime de competência):
-    #   + Aportes do dono
-    #   + Juros TOTAL gerado (recebido + a receber) — já conta como ganho desde o cadastro
-    #   - Capital atualmente na rua (cheques abertos pela face + emp abertos pelo principal)
-    #   - Retiradas
-    #   - Despesas pagas
-    #
-    # Exemplo: empresta R$ 4.000 com R$ 685 de juros.
-    #   saldo = 0 + 685 - 4000 = -R$ 3.315 (capital na rua sem o juros futuro)
-    # Quando o cliente paga, o empréstimo vira "quitado", capital sai da rua,
-    # e o saldo passa pra +685 (o lucro fica disponível).
+    emp_dado_total = 0.0
+    emp_recebido_total = 0.0
+    for e in emps:
+        principal = e.get("valor_principal", 0) or 0
+        emp_dado_total += principal
+        emp_recebido_total += e.get("juros_pago", 0) or 0
+        if e.get("status") == "quitado":
+            emp_recebido_total += principal  # capital volta pro caixa
+
+    # Saldo = entradas reais − saídas reais
+    # Exemplo: empresta R$ 12.000 (juros R$ 600) → saldo = -R$ 12.000 (12k saiu, nada voltou)
+    # Cliente paga só os juros → saldo = -R$ 11.400 (12k saiu, 600 voltou)
+    # Cliente quita tudo (12.600) → saldo = +R$ 600 (12k saiu, 12.600 voltou = lucro de 600)
     saldo_disponivel = round(
         (mov_aporte or 0)
-        + juros_lifetime_total
-        - valor_emprestado_bruto
+        + cheque_recebido_total
+        + emp_recebido_total
+        - cheque_dado_total
+        - emp_dado_total
         - (mov_retirada or 0)
         - (mov_despesa or 0),
         2,
