@@ -1879,6 +1879,9 @@ async def dashboard():
     # === JUROS DE ATRASO/MORA (proporcional aos dias vencidos) ===
     cheques_juros_atraso = 0.0
     emp_juros_atraso = 0.0
+    # Mora pendente (descontando o que o cliente já pagou em juros parciais)
+    cheques_juros_atraso_pendente = 0.0
+    emp_juros_atraso_pendente = 0.0
     for o in ops:
         for ch in o.get("cheques", []):
             cheques_juros_pago += ch.get("juros_pago", 0) or 0
@@ -1902,6 +1905,11 @@ async def dashboard():
                             o.get("periodo_taxa", "mensal"),
                         )
                         cheques_juros_atraso += juros_atraso_ch
+                        # Mora pendente = total devido (juros_periodo + mora) − pago, capped na mora
+                        juros_periodo_ch = float(ch.get("juros", 0) or 0)
+                        pago_ch = float(ch.get("juros_pago", 0) or 0)
+                        restante_total = max(0.0, (juros_periodo_ch + juros_atraso_ch) - pago_ch)
+                        cheques_juros_atraso_pendente += min(restante_total, juros_atraso_ch)
                 except Exception:
                     pass
 
@@ -1931,10 +1939,16 @@ async def dashboard():
                     e.get("periodo_taxa", "mensal"),
                 )
                 emp_juros_atraso += juros_atraso_e
+                # Mora pendente desse empréstimo
+                juros_periodo_e = float(e.get("juros_total", 0) or 0)
+                pago_e = float(e.get("juros_pago", 0) or 0)
+                restante_total_e = max(0.0, (juros_periodo_e + juros_atraso_e) - pago_e)
+                emp_juros_atraso_pendente += min(restante_total_e, juros_atraso_e)
         except Exception:
             pass
 
     juros_atraso_total = round(cheques_juros_atraso + emp_juros_atraso, 2)
+    juros_atraso_pendente = round(cheques_juros_atraso_pendente + emp_juros_atraso_pendente, 2)
 
     capital_emprestado = round(op_total_liquido + emp_principal, 2)
     saldo_a_receber = round(cheques_aberto_face + emp_aberto_principal + emp_aberto_juros, 2)
@@ -2094,8 +2108,11 @@ async def dashboard():
         "juros_a_receber_consolidado": juros_a_receber_consolidado,
         # Juros de atraso (mora) gerado dia-a-dia das dívidas vencidas (já incluído nos consolidados)
         "juros_atraso_total": juros_atraso_total,
+        "juros_atraso_pendente": juros_atraso_pendente,
         "cheques_juros_atraso": round(cheques_juros_atraso, 2),
         "emprestimos_juros_atraso": round(emp_juros_atraso, 2),
+        "cheques_juros_atraso_pendente": round(cheques_juros_atraso_pendente, 2),
+        "emprestimos_juros_atraso_pendente": round(emp_juros_atraso_pendente, 2),
     }
 
 

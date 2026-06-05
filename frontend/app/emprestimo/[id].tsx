@@ -374,13 +374,30 @@ export default function EmprestimoDetalhe() {
               <Text style={styles.heroSmall}>{emp.prazo_dias}d</Text>
             </View>
           </View>
-          {isOpen && totalComJuros.juros_atraso > 0 && (
-            <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
-              <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
-                ⚠️ {totalComJuros.dias_atraso} dia(s) vencido · juros de mora: {formatBRL(totalComJuros.juros_atraso)}
-              </Text>
-            </View>
-          )}
+          {isOpen && totalComJuros.juros_atraso > 0 && (() => {
+            // Mora pendente = parte do juros de mora que ainda não foi pago.
+            // Como pagamentos parciais cobrem primeiro o juros do período e só depois a mora,
+            // mora_pendente = max(0, (juros_periodo + mora) − pago), capped na mora total.
+            const jurosPeriodo = emp.juros_total || 0;
+            const mora = totalComJuros.juros_atraso;
+            const pago = emp.juros_pago || 0;
+            const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
+            const moraPendente = Math.min(restanteTotal, mora);
+            if (moraPendente <= 0.01) return null;
+            const diasMoraPendente = mora > 0 ? Math.round((moraPendente / mora) * totalComJuros.dias_atraso) : totalComJuros.dias_atraso;
+            return (
+              <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+                <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
+                  ⚠️ {diasMoraPendente} dia(s) de mora pendente · {formatBRL(moraPendente)}
+                </Text>
+                {pago > 0 && (
+                  <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                    Total de mora: {formatBRL(mora)} ({totalComJuros.dias_atraso} dias vencidos) − {formatBRL(Math.max(0, pago - jurosPeriodo))} já pago
+                  </Text>
+                )}
+              </View>
+            );
+          })()}
         </View>
 
         <View style={styles.card}>
