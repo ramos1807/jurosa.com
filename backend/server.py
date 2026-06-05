@@ -894,7 +894,15 @@ async def quitar_emprestimo(eid: str):
         "valor_total": valor_total_final,
         "juros_pago": round(float(row.get("juros_pago", 0)) + juros_proporcional, 2),
         "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
-            {"valor": juros_proporcional, "data": today.isoformat(), "dias_usados": dias_usados, "tipo": "quitacao"}
+            {
+                "valor": juros_proporcional,
+                "data": today.isoformat(),
+                "dias_usados": dias_usados,
+                "tipo": "quitacao",
+                # Snapshot pra permitir reabrir corretamente
+                "juros_total_anterior": row.get("juros_total"),
+                "valor_total_anterior": row.get("valor_total"),
+            }
         ],
         "dias_quitacao": dias_usados,
     }
@@ -1497,10 +1505,10 @@ async def juros_por_mes():
 
 @protected_router.post("/emprestimos/{eid}/reabrir", response_model=Emprestimo)
 async def reabrir_emprestimo(eid: str):
-    """Reabre um empréstimo quitado, desfazendo o pagamento da quitação:
-    - status volta pra 'aberto'
-    - remove o último pagamento de juros que era do tipo 'quitacao'
-    - subtrai esse valor de juros_pago
+    """Reabre um empréstimo quitado:
+    - Remove o último pagamento de juros (quitação) e estorna do juros_pago
+    - RESTAURA juros_total e valor_total para o estado anterior à quitação (do snapshot)
+    - Se não houver snapshot, recalcula juros_total pelo período padrão
     """
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
@@ -1509,17 +1517,39 @@ async def reabrir_emprestimo(eid: str):
     pgs = list(row.get("juros_pagamentos") or [])
     juros_pago_atual = float(row.get("juros_pago", 0) or 0)
     valor_estorno = 0.0
-    # Remove o último pagamento se for de quitação
+    juros_total_restaurar = None
+    valor_total_restaurar = None
     if pgs and pgs[-1].get("tipo") == "quitacao":
-        valor_estorno = float(pgs[-1].get("valor", 0) or 0)
+        ultimo = pgs[-1]
+        valor_estorno = float(ultimo.get("valor", 0) or 0)
+        juros_total_restaurar = ultimo.get("juros_total_anterior")
+        valor_total_restaurar = ultimo.get("valor_total_anterior")
         pgs.pop()
     novo_juros_pago = max(0.0, round(juros_pago_atual - valor_estorno, 2))
+
+    # Se temos snapshot, usa. Senão, recalcula juros_total para o prazo padrão.
+    if juros_total_restaurar is None:
+        prazo = int(row.get("prazo_dias", 30) or 30)
+        try:
+            juros_total_restaurar = calcular_juros(
+                float(row.get("valor_principal", 0) or 0),
+                prazo,
+                float(row.get("taxa", 0) or 0),
+                row.get("tipo_juros", "simples"),
+                row.get("periodo_taxa", "mensal"),
+            )
+        except Exception:
+            juros_total_restaurar = row.get("juros_total", 0)
+    if valor_total_restaurar is None:
+        valor_total_restaurar = round(float(row.get("valor_principal", 0) or 0) + float(juros_total_restaurar), 2)
 
     updates = {
         "status": "aberto",
         "data_quitacao": None,
         "juros_pagamentos": pgs,
         "juros_pago": novo_juros_pago,
+        "juros_total": round(float(juros_total_restaurar), 2),
+        "valor_total": round(float(valor_total_restaurar), 2),
     }
     res = await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     if res.matched_count == 0:
