@@ -74,14 +74,39 @@ export default function EmprestimoDetalhe() {
 
   const toggleStatus = async () => {
     if (!emp) return;
-    setActing(true);
-    try {
-      const next = emp.status === "aberto" ? await api.quitarEmprestimo(emp.id) : await api.reabrirEmprestimo(emp.id);
-      setEmp(next);
-    } catch (e: any) {
-      Alert.alert("Erro", e?.message ?? "Falha");
-    } finally {
-      setActing(false);
+    if (emp.status === "aberto") {
+      const totalAReceber = emp.valor_principal + jurosUsadoHoje.juros;
+      Alert.alert(
+        "Quitar empréstimo?",
+        `Cliente usou o dinheiro por ${jurosUsadoHoje.dias} dia(s).\n\nCapital: ${formatBRL(emp.valor_principal)}\nJuros proporcional: ${formatBRL(jurosUsadoHoje.juros)}\n──────────────\nTotal a receber: ${formatBRL(totalAReceber)}\n\nConfirmar quitação?`,
+        [
+          { text: "Cancelar", style: "cancel" },
+          {
+            text: "Quitar",
+            onPress: async () => {
+              setActing(true);
+              try {
+                const next = await api.quitarEmprestimo(emp.id);
+                setEmp(next);
+              } catch (e: any) {
+                Alert.alert("Erro", e?.message ?? "Falha");
+              } finally {
+                setActing(false);
+              }
+            },
+          },
+        ],
+      );
+    } else {
+      setActing(true);
+      try {
+        const next = await api.reabrirEmprestimo(emp.id);
+        setEmp(next);
+      } catch (e: any) {
+        Alert.alert("Erro", e?.message ?? "Falha");
+      } finally {
+        setActing(false);
+      }
     }
   };
 

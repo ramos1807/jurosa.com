@@ -200,6 +200,8 @@ export const api = {
     afetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
   receberJurosCheque: (opId: string, idx: number): Promise<Operacao> =>
     afetch(url(`/operations/${opId}/cheques/${idx}/receber-juros`), { method: "POST" }).then(handle),
+  quitarChequeAntecipado: (opId: string, idx: number): Promise<Operacao> =>
+    afetch(url(`/operations/${opId}/cheques/${idx}/quitar-antecipado`), { method: "POST" }).then(handle),
   editEmprestimo: (id: string, body: Partial<{ valor_principal: number; taxa: number; prazo_dias: number; periodo_taxa: "mensal"|"diaria"; tipo_juros: "simples"|"composto"; despesa: number; observacoes: string; }>): Promise<Emprestimo> =>
     afetch(url(`/emprestimos/${id}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(handle),
   receberJurosEmprestimo: (id: string, prazoExtra?: number): Promise<Emprestimo> =>

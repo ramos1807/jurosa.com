@@ -223,10 +223,59 @@ export default function OperacaoDetalhe() {
 
   const toggleCheque = async (idx: number, recebido?: boolean) => {
     if (!op) return;
+    if (!recebido) {
+      // Calcula valores: na data (juros original) vs antecipado (proporcional)
+      const ch = op.cheques[idx];
+      const baseISO = op.data_operacao;
+      const inicio = new Date(`${baseISO}T00:00:00`);
+      const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+      const diasReais = Math.max(1, Math.round((hoje.getTime() - inicio.getTime()) / 86400000));
+      const i = op.taxa / 100;
+      let jurosAntecipado: number;
+      if (op.periodo_taxa === "mensal") {
+        jurosAntecipado = op.tipo_juros === "simples"
+          ? ch.valor * i * (diasReais / 30)
+          : ch.valor * (Math.pow(1 + i, diasReais / 30) - 1);
+      } else {
+        jurosAntecipado = op.tipo_juros === "simples"
+          ? ch.valor * i * diasReais
+          : ch.valor * (Math.pow(1 + i, diasReais) - 1);
+      }
+      jurosAntecipado = Math.round(jurosAntecipado * 100) / 100;
+      const liquidoAntecipado = Math.round((ch.valor - jurosAntecipado) * 100) / 100;
+      const liquidoOriginal = ch.liquido || 0;
+      const economia = Math.round((liquidoAntecipado - liquidoOriginal) * 100) / 100;
+
+      Alert.alert(
+        "Como receber este cheque?",
+        `📅 Na data do vencimento (${ch.dias || 0}d):\n  Cliente paga: ${formatBRL(ch.valor)}\n  Juros: ${formatBRL(ch.juros || 0)}\n\n⚡ Antecipado HOJE (${diasReais}d usados):\n  Cliente paga: ${formatBRL(ch.valor)}\n  Juros proporcional: ${formatBRL(jurosAntecipado)}\n  Economia pro cliente: ${formatBRL(economia)}`,
+        [
+          { text: "Cancelar", style: "cancel" },
+          {
+            text: "Antecipado",
+            onPress: async () => {
+              try {
+                const next = await api.quitarChequeAntecipado(op.id, idx);
+                setOp(next);
+              } catch (e: any) { Alert.alert("Erro", e?.message ?? "Falha"); }
+            },
+          },
+          {
+            text: "Na data",
+            onPress: async () => {
+              try {
+                const next = await api.receberCheque(op.id, idx);
+                setOp(next);
+              } catch (e: any) { Alert.alert("Erro", e?.message ?? "Falha"); }
+            },
+          },
+        ],
+      );
+      return;
+    }
+    // já recebido → devolve
     try {
-      const next = recebido
-        ? await api.devolverCheque(op.id, idx)
-        : await api.receberCheque(op.id, idx);
+      const next = await api.devolverCheque(op.id, idx);
       setOp(next);
     } catch (e: any) {
       Alert.alert("Erro", e?.message ?? "Falha");

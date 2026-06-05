@@ -511,6 +511,58 @@ async def receber_cheque(op_id: str, idx: int):
     return Operacao(**row)
 
 
+@protected_router.post("/operations/{op_id}/cheques/{idx}/quitar-antecipado", response_model=Operacao)
+async def quitar_cheque_antecipado(op_id: str, idx: int):
+    """Quita o cheque ANTES do vencimento cobrando juros somente pelos dias reais.
+    Substitui o juros total do cheque pelo valor proporcional, marca como recebido,
+    e atualiza o líquido + totais da operação."""
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    if cheques[idx].get("recebido"):
+        raise HTTPException(400, "Cheque já está marcado como recebido")
+
+    base = _parse_date(row.get("data_operacao") or datetime.now(timezone.utc).date().isoformat())
+    today = datetime.now(timezone.utc).date()
+    dias_reais = max(1, (today - base).days)  # cobra ao menos 1 dia
+
+    valor = float(cheques[idx].get("valor", 0))
+    taxa = float(row.get("taxa", 0))
+    tipo = row.get("tipo_juros", "simples")
+    periodo = row.get("periodo_taxa", "mensal")
+    novo_juros = calcular_juros(valor, dias_reais, taxa, tipo, periodo)
+    desconto = round(float(cheques[idx].get("juros", 0)) - novo_juros, 2)
+
+    cheques[idx]["juros"] = round(novo_juros, 2)
+    cheques[idx]["liquido"] = round(valor - novo_juros, 2)
+    cheques[idx]["dias"] = dias_reais
+    cheques[idx]["recebido"] = True
+    cheques[idx]["data_recebimento"] = today.isoformat()
+    cheques[idx]["quitado_antecipado"] = True
+    cheques[idx]["desconto_antecipacao"] = desconto
+
+    # Recalcula totais da operação
+    total_bruto = sum(c.get("valor", 0) for c in cheques)
+    total_juros = sum(c.get("juros", 0) for c in cheques)
+    total_liquido = round(total_bruto - total_juros, 2)
+
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {
+            "cheques": cheques,
+            "total_juros": round(total_juros, 2),
+            "total_liquido": total_liquido,
+        }},
+    )
+    row["cheques"] = cheques
+    row["total_juros"] = round(total_juros, 2)
+    row["total_liquido"] = total_liquido
+    return Operacao(**row)
+
+
 @protected_router.post("/operations/{op_id}/cheques/{idx}/devolver", response_model=Operacao)
 async def devolver_cheque(op_id: str, idx: int):
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
@@ -626,14 +678,41 @@ async def get_emprestimo(eid: str):
 
 @protected_router.post("/emprestimos/{eid}/quitar", response_model=Emprestimo)
 async def quitar_emprestimo(eid: str):
-    now = datetime.now(timezone.utc).date().isoformat()
-    res = await db.emprestimos.update_one(
-        {"id": eid},
-        {"$set": {"status": "quitado", "data_quitacao": now}},
-    )
-    if res.matched_count == 0:
-        raise HTTPException(404, "Empréstimo não encontrado")
+    """Quita o empréstimo cobrando capital + juros PROPORCIONAL aos dias realmente usados
+    desde o início do período corrente (taxa mensal ÷ 30 = juros diário)."""
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    if row.get("status") == "quitado":
+        raise HTTPException(400, "Empréstimo já quitado")
+
+    today = datetime.now(timezone.utc).date()
+    inicio = _parse_date(row.get("data_emprestimo"))
+    dias_usados = max(1, (today - inicio).days)
+
+    juros_proporcional = calcular_juros(
+        row.get("valor_principal", 0),
+        dias_usados,
+        row.get("taxa", 0),
+        row.get("tipo_juros", "simples"),
+        row.get("periodo_taxa", "mensal"),
+    )
+    juros_proporcional = round(juros_proporcional, 2)
+    valor_total_final = round(row.get("valor_principal", 0) + juros_proporcional, 2)
+
+    updates = {
+        "status": "quitado",
+        "data_quitacao": today.isoformat(),
+        "juros_total": juros_proporcional,                   # recalcula pra refletir dias reais
+        "valor_total": valor_total_final,
+        "juros_pago": round(float(row.get("juros_pago", 0)) + juros_proporcional, 2),
+        "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
+            {"valor": juros_proporcional, "data": today.isoformat(), "dias_usados": dias_usados, "tipo": "quitacao"}
+        ],
+        "dias_quitacao": dias_usados,
+    }
+    await db.emprestimos.update_one({"id": eid}, {"$set": updates})
+    row.update(updates)
     return Emprestimo(**row)
 
 
