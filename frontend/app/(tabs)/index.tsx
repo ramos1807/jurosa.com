@@ -33,6 +33,12 @@ type Stats = {
   saldo_a_receber: number;
   cheques_qtd: number;
   emprestimos_abertos: number;
+  valor_a_receber_bruto: number;
+  juros_total_consolidado: number;
+  juros_recebido_consolidado: number;
+  juros_a_receber_consolidado: number;
+  cheques_juros: number;
+  emprestimos_juros: number;
 };
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -157,6 +163,22 @@ export default function Dashboard() {
                 <Ionicons name="arrow-down-circle" size={18} color={colors.primary} />
                 <Text style={[s.actText, { color: colors.primary }]}>Aporte</Text>
               </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Saldo Total (Disponível + A Receber Bruto) */}
+          <View style={[s.card, { borderColor: "rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.06)" }]} testID="card-saldo-total">
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.eyebrowSmall}>SALDO TOTAL (DISPONÍVEL + A RECEBER)</Text>
+                <Text style={[s.midValue, { color: colors.primary, fontSize: 20 }]} testID="saldo-total">
+                  {formatBRL(((stats?.saldo_disponivel ?? 0) + (stats?.valor_a_receber_bruto ?? 0)))}
+                </Text>
+                <Text style={s.hint}>
+                  💰 {formatBRL(stats?.saldo_disponivel ?? 0)} disponível + {formatBRL(stats?.valor_a_receber_bruto ?? 0)} a receber
+                </Text>
+              </View>
+              <Ionicons name="wallet" size={28} color={colors.primary} />
             </View>
           </View>
 
