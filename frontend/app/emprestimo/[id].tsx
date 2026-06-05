@@ -163,17 +163,23 @@ export default function EmprestimoDetalhe() {
     }
     setRecSaving(true);
     try {
-      // Se valor digitado for >= devido, manda undefined (recebimento integral, rola empréstimo)
-      const enviaParcial = valorNum < jurosUsadoHoje.juros;
-      const next = await api.receberJurosEmprestimo(emp.id, undefined, enviaParcial ? valorNum : undefined);
+      const next = await api.receberJurosEmprestimo(emp.id, undefined, valorNum);
       setEmp(next);
       setShowRecJuros(false);
       setRecValor("");
-      if (enviaParcial) {
-        const restante = jurosUsadoHoje.juros - valorNum;
+      // Mostra info do que aconteceu
+      const restante = jurosUsadoHoje.juros - valorNum;
+      if (Math.abs(restante) < 0.01) {
+        Alert.alert("Recebimento integral", "Empréstimo rolado por mais um período completo.");
+      } else if (restante > 0) {
         Alert.alert(
           "Recebimento parcial",
-          `Recebido R$ ${valorNum.toFixed(2).replace(".", ",")}.\nFicou em aberto: R$ ${restante.toFixed(2).replace(".", ",")} de juros.`,
+          `Recebido R$ ${valorNum.toFixed(2).replace(".", ",")}.\nFaltam R$ ${restante.toFixed(2).replace(".", ",")} (≈ ${(restante / (jurosUsadoHoje.juros / Math.max(jurosUsadoHoje.dias, 1))).toFixed(1)} dias) que continuam como saldo devedor.`,
+        );
+      } else {
+        Alert.alert(
+          "Pagamento antecipado",
+          `Cliente adiantou R$ ${Math.abs(restante).toFixed(2).replace(".", ",")} além do devido. Vencimento foi pro futuro.`,
         );
       }
     } catch (e: any) {
