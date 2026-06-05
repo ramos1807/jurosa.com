@@ -251,7 +251,7 @@ export default function EmprestimoDetalhe() {
   // Calcula juros proporcional aos dias REAIS desde data_emprestimo até hoje.
   // Para taxa mensal: divide por 30 (juros diário). Para diária: usa direto.
   const jurosUsadoHoje = useMemo(() => {
-    if (!emp || emp.status !== "aberto") return { dias: 0, juros: 0 };
+    if (!emp || emp.status !== "aberto") return { dias: 0, juros: 0, dias_restantes: 0, juros_restante: 0 };
     const inicio = new Date(`${emp.data_emprestimo}T00:00:00`);
     const hoje = new Date();
     hoje.setHours(0, 0, 0, 0);
@@ -265,7 +265,14 @@ export default function EmprestimoDetalhe() {
       if (emp.tipo_juros === "simples") juros = emp.valor_principal * i * dias;
       else juros = emp.valor_principal * (Math.pow(1 + i, dias) - 1);
     }
-    return { dias, juros: Math.round(juros * 100) / 100 };
+    juros = Math.round(juros * 100) / 100;
+    // Juros restantes (descontando o que o cliente já pagou em juros parciais)
+    const juros_pago = emp.juros_pago || 0;
+    const juros_restante = Math.max(0, Math.round((juros - juros_pago) * 100) / 100);
+    // Dias efetivos em aberto = juros restante ÷ juros por dia
+    const juros_por_dia = dias > 0 ? juros / dias : 0;
+    const dias_restantes = juros_por_dia > 0 ? Math.max(0, Math.round(juros_restante / juros_por_dia)) : dias;
+    return { dias, juros, dias_restantes, juros_restante };
   }, [emp]);
 
   // Calcula juros de mora (atraso) + total a receber HOJE
@@ -437,13 +444,18 @@ export default function EmprestimoDetalhe() {
               <View>
                 <Text style={styles.heroLabel}>Dias usados</Text>
                 <Text style={{ color: colors.textPrimary, fontFamily: "monospace", fontSize: 18, fontWeight: "700", marginTop: 2 }}>
-                  {jurosUsadoHoje.dias} {jurosUsadoHoje.dias === 1 ? "dia" : "dias"}
+                  {jurosUsadoHoje.dias_restantes} {jurosUsadoHoje.dias_restantes === 1 ? "dia" : "dias"}
                 </Text>
+                {(emp.juros_pago || 0) > 0 && jurosUsadoHoje.dias_restantes !== jurosUsadoHoje.dias && (
+                  <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                    de {jurosUsadoHoje.dias} dias totais
+                  </Text>
+                )}
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Text style={styles.heroLabel}>Juros a receber</Text>
                 <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 22, fontWeight: "800", marginTop: 2 }}>
-                  {formatBRL(Math.max(0, jurosUsadoHoje.juros - (emp.juros_pago || 0)))}
+                  {formatBRL(jurosUsadoHoje.juros_restante)}
                 </Text>
                 {(emp.juros_pago || 0) > 0 && (
                   <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
@@ -566,7 +578,12 @@ export default function EmprestimoDetalhe() {
             <View style={styles.editDrag} />
             <Text style={styles.editTitle}>Receber juros</Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
-              Cliente usou o dinheiro por {jurosUsadoHoje.dias} dia(s). Juros devido: <Text style={{ color: colors.primary, fontWeight: "700" }}>{formatBRL(jurosUsadoHoje.juros)}</Text>
+              Cliente usou o dinheiro por {jurosUsadoHoje.dias} dia(s). Juros devido: <Text style={{ color: colors.primary, fontWeight: "700" }}>{formatBRL(Math.max(0, jurosUsadoHoje.juros - (emp?.juros_pago || 0)))}</Text>
+              {(emp?.juros_pago || 0) > 0 ? (
+                <Text style={{ color: colors.textTertiary, fontSize: 11 }}>
+                  {"\n"}(Bruto: {formatBRL(jurosUsadoHoje.juros)} − já pago: {formatBRL(emp?.juros_pago || 0)})
+                </Text>
+              ) : null}
             </Text>
 
             <Text style={styles.editLabel}>Valor a receber</Text>
