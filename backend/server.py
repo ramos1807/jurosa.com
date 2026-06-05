@@ -665,13 +665,20 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
     leftover_dias = round(dias_usados - dias_cobertos)
     new_start = today - timedelta(days=leftover_dias)
 
-    # Recalcula período remanescente (do novo start até o vencimento original)
-    venc = _parse_date(ch.get("vencimento"))
-    remaining = max(0, (venc - new_start).days)
+    # === ESTENDE O VENCIMENTO ===
+    # Cada dia de juros pago = mais 1 dia no vencimento do cheque.
+    # Se pagou 30 dias de juros → vencimento avança 30 dias automaticamente.
+    venc_atual = _parse_date(ch.get("vencimento"))
+    dias_extender = int(round(dias_cobertos))
+    nova_venc = venc_atual + timedelta(days=dias_extender)
+
+    # Recalcula período remanescente (do novo start até o novo vencimento)
+    remaining = max(0, (nova_venc - new_start).days)
     novo_juros_aberto = calcular_juros(valor_face, remaining, taxa, tipo_juros, periodo_taxa)
 
     ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + valor_recebido, 2)
     ch["data_juros_inicio"] = new_start.isoformat()
+    ch["vencimento"] = nova_venc.isoformat()
     ch["dias"] = remaining
     ch["juros"] = round(novo_juros_aberto, 2)
     ch["liquido"] = round(valor_face - novo_juros_aberto, 2)
@@ -682,6 +689,9 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
         "dias_usados": dias_usados,
         "dias_cobertos": round(dias_cobertos, 2),
         "leftover_dias": leftover_dias,
+        "vencimento_anterior": venc_atual.isoformat(),
+        "vencimento_novo": nova_venc.isoformat(),
+        "dias_extendidos": dias_extender,
     })
     cheques[idx] = ch
 
