@@ -295,11 +295,30 @@ export const api = {
     items: Array<{
       type: "cheque" | "emprestimo";
       id: string;
+      op_id?: string;
+      idx?: number;
+      client_id?: string | null;
       client_name: string;
       valor: number;
+      valor_principal?: number;
       juros: number;
+      juros_pago?: number;
+      liquido?: number;
       data: string;
+      data_operacao?: string;
+      data_recebimento?: string;
+      data_quitacao?: string;
+      data_emprestimo?: string;
+      data_vencimento?: string;
+      vencimento?: string;
+      dias_usados?: number;
+      prazo_dias?: number;
       label: string;
+      banco?: string;
+      observacao?: string;
+      observacoes?: string;
+      antecipado?: boolean;
+      juros_pagamentos?: Array<{ valor: number; data: string; dias_usados?: number; tipo?: string }>;
     }>;
   }> => afetch(url("/dividas-pagas")).then(handle),
 

@@ -850,14 +850,35 @@ async def dividas_pagas():
         for idx, ch in enumerate(o.get("cheques", [])):
             if not ch.get("recebido"):
                 continue
+            # Calcula dias entre operação e recebimento
+            data_op = ch.get("data_juros_inicio") or o.get("data_operacao")
+            data_rec = ch.get("data_recebimento") or o.get("data_operacao")
+            try:
+                d_op = _parse_date(data_op)
+                d_rec = _parse_date(data_rec)
+                dias_usados = max(0, (d_rec - d_op).days)
+            except Exception:
+                dias_usados = 0
             items.append({
                 "type": "cheque",
                 "id": f"{o.get('id')}-{idx}",
+                "op_id": o.get("id"),
+                "idx": idx,
+                "client_id": o.get("client_id"),
                 "client_name": o.get("client_name") or "Sem cliente",
                 "valor": ch.get("valor", 0),
                 "juros": ch.get("juros", 0),
+                "juros_pago": ch.get("juros_pago", 0),
+                "liquido": ch.get("liquido", 0),
+                "data_operacao": o.get("data_operacao"),
+                "data_recebimento": ch.get("data_recebimento"),
+                "vencimento": ch.get("vencimento"),
+                "dias_usados": dias_usados,
                 "data": ch.get("data_recebimento") or o.get("data_operacao"),
                 "label": f"Cheque {ch.get('numero') or ''}".strip(),
+                "banco": ch.get("banco", ""),
+                "observacao": ch.get("observacao", ""),
+                "antecipado": ch.get("antecipado", False),
             })
     for e in emps:
         if e.get("status") != "quitado":
@@ -865,11 +886,21 @@ async def dividas_pagas():
         items.append({
             "type": "emprestimo",
             "id": e.get("id"),
+            "client_id": e.get("client_id"),
             "client_name": e.get("client_name") or "Sem cliente",
             "valor": e.get("valor_total", 0),
+            "valor_principal": e.get("valor_principal", 0),
             "juros": e.get("juros_total", 0),
+            "juros_pago": e.get("juros_pago", 0),
+            "juros_pagamentos": e.get("juros_pagamentos") or [],
             "data": e.get("data_quitacao") or e.get("data_vencimento"),
+            "data_quitacao": e.get("data_quitacao"),
+            "data_emprestimo": e.get("data_emprestimo"),
+            "data_vencimento": e.get("data_vencimento"),
+            "dias_usados": e.get("dias_quitacao") or e.get("prazo_dias", 0),
+            "prazo_dias": e.get("prazo_dias", 0),
             "label": f"Empréstimo · {e.get('prazo_dias')}d",
+            "observacoes": e.get("observacoes", ""),
         })
     items.sort(key=lambda x: x["data"] or "", reverse=True)
     total = round(sum(i["valor"] for i in items), 2)
