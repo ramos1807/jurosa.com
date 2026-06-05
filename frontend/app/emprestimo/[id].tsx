@@ -81,10 +81,15 @@ export default function EmprestimoDetalhe() {
   const toggleStatus = async () => {
     if (!emp) return;
     if (emp.status === "aberto") {
-      const totalAReceber = emp.valor_principal + jurosUsadoHoje.juros;
+      const jurosPago = emp.juros_pago || 0;
+      const jurosRestante = Math.max(0, jurosUsadoHoje.juros - jurosPago);
+      const totalAReceber = emp.valor_principal + jurosRestante;
+      const jurosDetalhe = jurosPago > 0
+        ? `Juros proporcional (${jurosUsadoHoje.dias}d): ${formatBRL(jurosUsadoHoje.juros)}\nJá pago: ${formatBRL(jurosPago)}\nJuros a pagar agora: ${formatBRL(jurosRestante)}`
+        : `Juros proporcional: ${formatBRL(jurosUsadoHoje.juros)}`;
       Alert.alert(
         "Quitar empréstimo?",
-        `Cliente usou o dinheiro por ${jurosUsadoHoje.dias} dia(s).\n\nCapital: ${formatBRL(emp.valor_principal)}\nJuros proporcional: ${formatBRL(jurosUsadoHoje.juros)}\n──────────────\nTotal a receber: ${formatBRL(totalAReceber)}\n\nConfirmar quitação?`,
+        `Cliente usou o dinheiro por ${jurosUsadoHoje.dias} dia(s).\n\nCapital: ${formatBRL(emp.valor_principal)}\n${jurosDetalhe}\n──────────────\nTotal a receber agora: ${formatBRL(totalAReceber)}\n\nConfirmar quitação?`,
         [
           { text: "Cancelar", style: "cancel" },
           {

@@ -884,21 +884,29 @@ async def quitar_emprestimo(eid: str):
     juros_proporcional = round(juros_proporcional, 2)
     valor_total_final = round(row.get("valor_principal", 0) + juros_proporcional, 2)
 
+    # Cliente já pagou parte dos juros antes (pagamentos parciais).
+    # Na quitação, ele paga APENAS o saldo devedor de juros (= total proporcional − já pago).
+    juros_pago_atual = round(float(row.get("juros_pago", 0) or 0), 2)
+    juros_a_pagar_agora = round(max(0.0, juros_proporcional - juros_pago_atual), 2)
+
     updates = {
         "status": "quitado",
         "data_quitacao": today.isoformat(),
         "juros_total": juros_proporcional,                   # recalcula pra refletir dias reais
         "valor_total": valor_total_final,
-        "juros_pago": round(float(row.get("juros_pago", 0)) + juros_proporcional, 2),
+        # juros_pago final = todo o juros devido (= juros_proporcional)
+        "juros_pago": juros_proporcional,
         "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
             {
-                "valor": juros_proporcional,
+                # Só o valor ADICIONAL pago agora (delta), pra não duplicar no caixa nem no rollback
+                "valor": juros_a_pagar_agora,
                 "data": today.isoformat(),
                 "dias_usados": dias_usados,
                 "tipo": "quitacao",
                 # Snapshot pra permitir reabrir corretamente
                 "juros_total_anterior": row.get("juros_total"),
                 "valor_total_anterior": row.get("valor_total"),
+                "juros_pago_anterior": juros_pago_atual,
             }
         ],
         "dias_quitacao": dias_usados,
