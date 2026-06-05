@@ -190,6 +190,7 @@ class Cheque(BaseModel):
     juros_pago: float = 0.0
     data_juros_inicio: Optional[str] = None
     juros_pagamentos: Optional[List[dict]] = None
+    amortizacoes: Optional[List[dict]] = None
     quitado_antecipado: Optional[bool] = False
     desconto_antecipacao: Optional[float] = None
 
@@ -256,6 +257,7 @@ class Emprestimo(BaseModel):
     data_quitacao: Optional[str] = None
     juros_pago: float = 0.0
     juros_pagamentos: List[dict] = Field(default_factory=list)
+    amortizacoes: List[dict] = Field(default_factory=list)
     data_juros_recebido: Optional[str] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -766,7 +768,8 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
     ch["juros"] = round(novo_juros_aberto, 2)
     ch["liquido"] = round(valor_face - novo_juros_aberto, 2)
     # Guarda metadata pra possível desfazer/auditoria
-    ch.setdefault("juros_pagamentos", []).append({
+    existing_pgs = list(ch.get("juros_pagamentos") or [])
+    existing_pgs.append({
         "valor": valor_recebido,
         "data": today.isoformat(),
         "dias_usados": dias_usados,
@@ -776,6 +779,7 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
         "vencimento_novo": nova_venc.isoformat(),
         "dias_extendidos": dias_extender,
     })
+    ch["juros_pagamentos"] = existing_pgs
     cheques[idx] = ch
 
     # Recalcula totais da operação
@@ -897,6 +901,223 @@ async def quitar_emprestimo(eid: str):
     await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     row.update(updates)
     return Emprestimo(**row)
+
+
+@protected_router.post("/emprestimos/{eid}/amortizar", response_model=Emprestimo)
+async def amortizar_emprestimo(eid: str, valor: float):
+    """Amortização parcial do capital do empréstimo.
+    O cliente paga `valor` que reduz o `valor_principal`. Os juros do período
+    são recalculados sobre o novo principal (menor), e `valor_total` é atualizado.
+    """
+    if valor is None or float(valor) <= 0:
+        raise HTTPException(400, "Valor de amortização inválido")
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    if row.get("status") == "quitado":
+        raise HTTPException(400, "Empréstimo já quitado")
+
+    principal_atual = float(row.get("valor_principal", 0) or 0)
+    valor = round(float(valor), 2)
+    if valor >= principal_atual:
+        # Pagou todo o restante do principal → quita
+        novo_principal = 0.0
+    else:
+        novo_principal = round(principal_atual - valor, 2)
+
+    today = datetime.now(timezone.utc).date()
+    prazo = int(row.get("prazo_dias", 30) or 30)
+    taxa = float(row.get("taxa", 0) or 0)
+    tipo_juros = row.get("tipo_juros", "simples")
+    periodo_taxa = row.get("periodo_taxa", "mensal")
+
+    novo_juros_total = calcular_juros(novo_principal, prazo, taxa, tipo_juros, periodo_taxa)
+    novo_valor_total = round(novo_principal + novo_juros_total, 2)
+
+    # Snapshot do estado anterior pra permitir desfazer
+    nova_amort = {
+        "valor": valor,
+        "data": today.isoformat(),
+        "principal_anterior": principal_atual,
+        "principal_novo": novo_principal,
+        "juros_total_anterior": row.get("juros_total"),
+        "juros_total_novo": round(novo_juros_total, 2),
+        "valor_total_anterior": row.get("valor_total"),
+        "valor_total_novo": novo_valor_total,
+    }
+
+    updates = {
+        "valor_principal": novo_principal,
+        "juros_total": round(novo_juros_total, 2),
+        "valor_total": novo_valor_total,
+        "amortizacoes": (row.get("amortizacoes") or []) + [nova_amort],
+    }
+    # Se zerou o principal → quita o empréstimo
+    if novo_principal <= 0:
+        updates["status"] = "quitado"
+        updates["data_quitacao"] = today.isoformat()
+        updates["valor_total"] = 0.0
+        updates["juros_total"] = 0.0
+
+    await db.emprestimos.update_one({"id": eid}, {"$set": updates})
+    row.update(updates)
+    return Emprestimo(**row)
+
+
+@protected_router.delete("/emprestimos/{eid}/amortizacoes/{idx}", response_model=Emprestimo)
+async def del_amortizacao_emprestimo(eid: str, idx: int):
+    """Desfaz uma amortização: restaura `valor_principal`, `juros_total` e `valor_total`
+    para o estado anterior salvo no snapshot."""
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    amorts = list(row.get("amortizacoes") or [])
+    if idx < 0 or idx >= len(amorts):
+        raise HTTPException(404, "Amortização inexistente")
+    amort = amorts[idx]
+    amorts.pop(idx)
+    updates = {
+        "valor_principal": float(amort.get("principal_anterior", row.get("valor_principal", 0))),
+        "juros_total": float(amort.get("juros_total_anterior", row.get("juros_total", 0))),
+        "valor_total": float(amort.get("valor_total_anterior", row.get("valor_total", 0))),
+        "amortizacoes": amorts,
+    }
+    # Se a amortização havia quitado o empréstimo, reabre
+    if row.get("status") == "quitado":
+        updates["status"] = "aberto"
+        updates["data_quitacao"] = None
+    await db.emprestimos.update_one({"id": eid}, {"$set": updates})
+    row.update(updates)
+    return Emprestimo(**row)
+
+
+@protected_router.post("/operations/{op_id}/cheques/{idx}/amortizar", response_model=Operacao)
+async def amortizar_cheque(op_id: str, idx: int, valor: float):
+    """Amortização parcial do face value do cheque.
+    O cliente paga `valor` que reduz o `valor` (face) do cheque. O `juros` é
+    recalculado sobre o novo face value pelos dias remanescentes.
+    """
+    if valor is None or float(valor) <= 0:
+        raise HTTPException(400, "Valor de amortização inválido")
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    ch = cheques[idx]
+    if ch.get("recebido"):
+        raise HTTPException(400, "Cheque já recebido por completo")
+
+    face_atual = float(ch.get("valor", 0) or 0)
+    valor = round(float(valor), 2)
+    today = datetime.now(timezone.utc).date()
+    novo_face = max(0.0, round(face_atual - valor, 2))
+
+    # Snapshot
+    nova_amort = {
+        "valor": valor,
+        "data": today.isoformat(),
+        "face_anterior": face_atual,
+        "face_novo": novo_face,
+        "juros_anterior": ch.get("juros"),
+        "liquido_anterior": ch.get("liquido"),
+    }
+
+    # Recalcula juros do face novo pelos dias remanescentes (data_juros_inicio → vencimento)
+    try:
+        start_d = _parse_date(ch.get("data_juros_inicio") or row.get("data_operacao"))
+        venc_d = _parse_date(ch.get("vencimento"))
+        remaining = max(0, (venc_d - start_d).days)
+        novo_juros = calcular_juros(
+            novo_face,
+            remaining,
+            float(row.get("taxa", 0) or 0),
+            row.get("tipo_juros", "simples"),
+            row.get("periodo_taxa", "mensal"),
+        )
+        ch["dias"] = remaining
+    except Exception:
+        novo_juros = 0.0
+
+    ch["valor"] = novo_face
+    ch["juros"] = round(novo_juros, 2)
+    ch["liquido"] = round(novo_face - novo_juros, 2)
+    existing_amorts = list(ch.get("amortizacoes") or [])
+    existing_amorts.append(nova_amort)
+    ch["amortizacoes"] = existing_amorts
+
+    # Se zerou o face → marca como recebido
+    if novo_face <= 0:
+        ch["recebido"] = True
+        ch["data_recebimento"] = today.isoformat()
+        ch["juros"] = 0.0
+        ch["liquido"] = 0.0
+
+    cheques[idx] = ch
+    # Recalcula totais
+    total_bruto = sum(c.get("valor", 0) for c in cheques)
+    total_juros = sum(c.get("juros", 0) for c in cheques)
+    total_liquido = round(total_bruto - total_juros, 2)
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {
+            "cheques": cheques,
+            "total_bruto": round(total_bruto, 2),
+            "total_juros": round(total_juros, 2),
+            "total_liquido": total_liquido,
+        }},
+    )
+    row["cheques"] = cheques
+    row["total_bruto"] = round(total_bruto, 2)
+    row["total_juros"] = round(total_juros, 2)
+    row["total_liquido"] = total_liquido
+    return Operacao(**row)
+
+
+@protected_router.delete("/operations/{op_id}/cheques/{idx}/amortizacoes/{aidx}", response_model=Operacao)
+async def del_amortizacao_cheque(op_id: str, idx: int, aidx: int):
+    """Desfaz uma amortização do cheque."""
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    ch = cheques[idx]
+    amorts = list(ch.get("amortizacoes") or [])
+    if aidx < 0 or aidx >= len(amorts):
+        raise HTTPException(404, "Amortização inexistente")
+    amort = amorts[aidx]
+    amorts.pop(aidx)
+    ch["valor"] = float(amort.get("face_anterior", ch.get("valor", 0)))
+    if amort.get("juros_anterior") is not None:
+        ch["juros"] = float(amort["juros_anterior"])
+    if amort.get("liquido_anterior") is not None:
+        ch["liquido"] = float(amort["liquido_anterior"])
+    ch["amortizacoes"] = amorts
+    # Se tinha quitado por zerar face, reabre
+    if ch.get("recebido") and ch.get("valor", 0) > 0:
+        ch["recebido"] = False
+        ch["data_recebimento"] = None
+    cheques[idx] = ch
+    total_bruto = sum(c.get("valor", 0) for c in cheques)
+    total_juros = sum(c.get("juros", 0) for c in cheques)
+    total_liquido = round(total_bruto - total_juros, 2)
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {
+            "cheques": cheques,
+            "total_bruto": round(total_bruto, 2),
+            "total_juros": round(total_juros, 2),
+            "total_liquido": total_liquido,
+        }},
+    )
+    row["cheques"] = cheques
+    row["total_bruto"] = round(total_bruto, 2)
+    row["total_juros"] = round(total_juros, 2)
+    row["total_liquido"] = total_liquido
+    return Operacao(**row)
 
 
 @protected_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)

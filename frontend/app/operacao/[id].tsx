@@ -34,6 +34,10 @@ export default function OperacaoDetalhe() {
   const [recIdx, setRecIdx] = useState<number | null>(null);
   const [recValor, setRecValor] = useState("");
   const [recSaving, setRecSaving] = useState(false);
+  const [showAmort, setShowAmort] = useState(false);
+  const [amortIdx, setAmortIdx] = useState<number | null>(null);
+  const [amortValor, setAmortValor] = useState("");
+  const [amortSaving, setAmortSaving] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -332,6 +336,45 @@ export default function OperacaoDetalhe() {
     }
   };
 
+  const onAmortizarCheque = (idx: number) => {
+    setAmortIdx(idx);
+    setAmortValor("");
+    setShowAmort(true);
+  };
+
+  const confirmarAmortizarCheque = async () => {
+    if (!op || amortIdx == null) return;
+    const ch = op.cheques[amortIdx];
+    if (!ch) return;
+    const valorNum = parseBRL(amortValor);
+    if (!valorNum || valorNum <= 0) {
+      Alert.alert("Atenção", "Informe um valor maior que zero.");
+      return;
+    }
+    if (valorNum > (ch.valor || 0) + 0.01) {
+      Alert.alert("Valor inválido", `Não pode ser maior que o face atual (${formatBRL(ch.valor || 0)}).`);
+      return;
+    }
+    setAmortSaving(true);
+    try {
+      const next = await api.amortizarCheque(op.id, amortIdx, valorNum);
+      setOp(next);
+      setShowAmort(false);
+      setAmortValor("");
+      const sobra = (ch.valor || 0) - valorNum;
+      if (sobra <= 0) {
+        Alert.alert("Quitado!", "Face do cheque foi totalmente paga. Cheque marcado como recebido.");
+      } else {
+        Alert.alert("Amortização registrada", `Face restante: ${formatBRL(sobra)}.\nJuros recalculado sobre o novo face.`);
+      }
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setAmortSaving(false);
+      setAmortIdx(null);
+    }
+  };
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -469,14 +512,24 @@ export default function OperacaoDetalhe() {
                   </Text>
                 </TouchableOpacity>
                 {!c.recebido && (
-                  <TouchableOpacity
-                    style={styles.recJurosBtn}
-                    onPress={() => receberJuros(i)}
-                    testID={`receber-juros-${i}`}
-                  >
-                    <Ionicons name="trending-up" size={14} color={colors.warning} />
-                    <Text style={styles.recJurosText}>Receber só os juros</Text>
-                  </TouchableOpacity>
+                  <>
+                    <TouchableOpacity
+                      style={styles.recJurosBtn}
+                      onPress={() => receberJuros(i)}
+                      testID={`receber-juros-${i}`}
+                    >
+                      <Ionicons name="trending-up" size={14} color={colors.warning} />
+                      <Text style={styles.recJurosText}>Receber só os juros</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
+                      onPress={() => onAmortizarCheque(i)}
+                      testID={`amortizar-cheque-${i}`}
+                    >
+                      <Ionicons name="arrow-down-circle" size={14} color="#60a5fa" />
+                      <Text style={[styles.recJurosText, { color: "#60a5fa" }]}>Amortizar capital</Text>
+                    </TouchableOpacity>
+                  </>
                 )}
                 {(c.juros_pago || 0) > 0 && (
                   <Text style={styles.jurosPagoLabel}>
@@ -610,6 +663,76 @@ export default function OperacaoDetalhe() {
               testID="rec-juros-cheque-confirmar"
             >
               {recSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.recBtnText}>Confirmar recebimento</Text>}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Modal de amortização do cheque */}
+      <Modal visible={showAmort} animationType="slide" transparent onRequestClose={() => setShowAmort(false)}>
+        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowAmort(false)} />
+          <View style={styles.recSheet}>
+            <View style={styles.recDrag} />
+            <Text style={styles.recTitle}>Amortizar capital do cheque</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
+              Cliente paga parte do face do cheque. O juros recalcula sobre o saldo restante.
+            </Text>
+            {amortIdx != null && op?.cheques[amortIdx] && (
+              <Text style={{ color: colors.textTertiary, fontSize: 11, marginBottom: space.md }}>
+                Face atual: <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>{formatBRL(op.cheques[amortIdx].valor || 0)}</Text> · Taxa {op.taxa}%/30d
+              </Text>
+            )}
+
+            <Text style={styles.recLabel}>Valor a amortizar</Text>
+            <View style={{ position: "relative", justifyContent: "center" }}>
+              <Text style={{ position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 }}>R$</Text>
+              <TextInput
+                style={[styles.recInput, { paddingLeft: 36, fontFamily: "monospace" }]}
+                value={amortValor}
+                onChangeText={(t) => setAmortValor(formatCurrencyInput(t))}
+                keyboardType="numeric"
+                placeholder="0,00"
+                placeholderTextColor={colors.textTertiary}
+                testID="amort-cheque-valor"
+              />
+            </View>
+            <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 6, marginBottom: space.md }}>
+              💡 Se o valor zerar o face, o cheque é marcado como recebido automaticamente.
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+              <TouchableOpacity
+                style={styles.recSuggestBtn}
+                onPress={() => {
+                  if (amortIdx == null || !op) return;
+                  const ch = op.cheques[amortIdx];
+                  if (!ch) return;
+                  setAmortValor(((ch.valor || 0) / 2).toFixed(2).replace(".", ","));
+                }}
+              >
+                <Text style={styles.recSuggestText}>50%</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.recSuggestBtn}
+                onPress={() => {
+                  if (amortIdx == null || !op) return;
+                  const ch = op.cheques[amortIdx];
+                  if (!ch) return;
+                  setAmortValor((ch.valor || 0).toFixed(2).replace(".", ","));
+                }}
+              >
+                <Text style={styles.recSuggestText}>Total (quita)</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.recBtn, amortSaving && { opacity: 0.6 }]}
+              onPress={confirmarAmortizarCheque}
+              disabled={amortSaving}
+              testID="amort-cheque-confirmar"
+            >
+              {amortSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.recBtnText}>Confirmar amortização</Text>}
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>

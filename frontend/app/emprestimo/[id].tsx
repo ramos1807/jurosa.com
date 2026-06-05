@@ -37,6 +37,9 @@ export default function EmprestimoDetalhe() {
   const [showRecJuros, setShowRecJuros] = useState(false);
   const [recValor, setRecValor] = useState("");
   const [recSaving, setRecSaving] = useState(false);
+  const [showAmort, setShowAmort] = useState(false);
+  const [amortValor, setAmortValor] = useState("");
+  const [amortSaving, setAmortSaving] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -152,6 +155,42 @@ export default function EmprestimoDetalhe() {
     // Abre o modal pra escolher o valor
     setRecValor(jurosUsadoHoje.juros.toFixed(2).replace(".", ","));
     setShowRecJuros(true);
+  };
+
+  const onAmortizar = () => {
+    if (!emp) return;
+    setAmortValor("");
+    setShowAmort(true);
+  };
+
+  const confirmarAmortizar = async () => {
+    if (!emp) return;
+    const valorNum = parseBRL(amortValor);
+    if (!valorNum || valorNum <= 0) {
+      Alert.alert("Atenção", "Informe um valor maior que zero.");
+      return;
+    }
+    if (valorNum > (emp.valor_principal || 0) + 0.01) {
+      Alert.alert("Valor inválido", `Não pode ser maior que o principal atual (${formatBRL(emp.valor_principal || 0)}).`);
+      return;
+    }
+    setAmortSaving(true);
+    try {
+      const next = await api.amortizarEmprestimo(emp.id, valorNum);
+      setEmp(next);
+      setShowAmort(false);
+      setAmortValor("");
+      const sobra = (emp.valor_principal || 0) - valorNum;
+      if (sobra <= 0) {
+        Alert.alert("Quitado!", "Cliente pagou todo o capital. Empréstimo encerrado.");
+      } else {
+        Alert.alert("Amortização registrada", `Capital restante: ${formatBRL(sobra)}.\nJuros novo do período: recalculado sobre o novo principal.`);
+      }
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setAmortSaving(false);
+    }
   };
 
   const confirmarReceberJuros = async () => {
@@ -388,15 +427,26 @@ export default function EmprestimoDetalhe() {
 
       <View style={styles.footer}>
         {isOpen && (
-          <TouchableOpacity
-            style={styles.recJurosBtn}
-            onPress={onReceberJuros}
-            disabled={acting}
-            testID="emp-receber-juros"
-          >
-            <Ionicons name="trending-up" size={16} color={colors.warning} />
-            <Text style={styles.recJurosText}>Receber só os juros (rolagem)</Text>
-          </TouchableOpacity>
+          <>
+            <TouchableOpacity
+              style={styles.recJurosBtn}
+              onPress={onReceberJuros}
+              disabled={acting}
+              testID="emp-receber-juros"
+            >
+              <Ionicons name="trending-up" size={16} color={colors.warning} />
+              <Text style={styles.recJurosText}>Receber só os juros (rolagem)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
+              onPress={onAmortizar}
+              disabled={acting}
+              testID="emp-amortizar"
+            >
+              <Ionicons name="arrow-down-circle" size={16} color="#60a5fa" />
+              <Text style={[styles.recJurosText, { color: "#60a5fa" }]}>Amortizar capital</Text>
+            </TouchableOpacity>
+          </>
         )}
         <TouchableOpacity
           style={[
@@ -533,6 +583,72 @@ export default function EmprestimoDetalhe() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Modal de amortização do capital */}
+      <Modal visible={showAmort} animationType="slide" transparent onRequestClose={() => setShowAmort(false)}>
+        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowAmort(false)} />
+          <View style={styles.editSheet}>
+            <View style={styles.editDrag} />
+            <Text style={styles.editTitle}>Amortizar capital</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
+              O cliente paga parte do capital. O juros será recalculado sobre o saldo restante.
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+              <View style={[styles.summaryMini, { flex: 1 }]}>
+                <Text style={styles.summaryMiniLabel}>Principal atual</Text>
+                <Text style={styles.summaryMiniValue}>{formatBRL(emp?.valor_principal ?? 0)}</Text>
+              </View>
+              <View style={[styles.summaryMini, { flex: 1 }]}>
+                <Text style={styles.summaryMiniLabel}>Taxa</Text>
+                <Text style={styles.summaryMiniValue}>{emp?.taxa ?? 0}%/{emp?.prazo_dias ?? 30}d</Text>
+              </View>
+            </View>
+
+            <Text style={styles.editLabel}>Valor a amortizar</Text>
+            <View style={{ position: "relative", justifyContent: "center" }}>
+              <Text style={{ position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 }}>R$</Text>
+              <TextInput
+                style={[styles.editInput, { paddingLeft: 36, fontFamily: "monospace" }]}
+                value={amortValor}
+                onChangeText={(t) => setAmortValor(formatCurrencyInput(t))}
+                keyboardType="numeric"
+                placeholder="0,00"
+                placeholderTextColor={colors.textTertiary}
+                testID="amort-valor"
+              />
+            </View>
+            <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 6, marginBottom: space.md }}>
+              💡 Se o valor zerar o principal, o empréstimo será automaticamente quitado.
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+              <TouchableOpacity
+                style={styles.suggestBtn}
+                onPress={() => setAmortValor(((emp?.valor_principal ?? 0) / 2).toFixed(2).replace(".", ","))}
+              >
+                <Text style={styles.suggestText}>50%</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.suggestBtn}
+                onPress={() => setAmortValor((emp?.valor_principal ?? 0).toFixed(2).replace(".", ","))}
+              >
+                <Text style={styles.suggestText}>Total (quita)</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.saveEditBtn, amortSaving && { opacity: 0.6 }]}
+              onPress={confirmarAmortizar}
+              disabled={amortSaving}
+              testID="amort-confirmar"
+            >
+              {amortSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar amortização</Text>}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -621,6 +737,9 @@ const styles = StyleSheet.create({
   saveEditBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
   suggestBtn: { flex: 1, paddingVertical: 10, alignItems: "center", borderRadius: radius.md, borderWidth: 1, borderColor: "rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.08)" },
   suggestText: { color: colors.primary, fontWeight: "700", fontSize: 12 },
+  summaryMini: { padding: 10, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.inputBg },
+  summaryMiniLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase" },
+  summaryMiniValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 4 },
   footer: {
     position: "absolute",
     left: 0,

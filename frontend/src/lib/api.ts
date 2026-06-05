@@ -202,6 +202,14 @@ export const api = {
     afetch(url(`/operations/${opId}/cheques/${idx}/receber-juros${valor !== undefined ? `?valor=${valor}` : ""}`), { method: "POST" }).then(handle),
   deletePagamentoCheque: (opId: string, idx: number, pidx: number): Promise<Operacao> =>
     afetch(url(`/operations/${opId}/cheques/${idx}/pagamentos/${pidx}`), { method: "DELETE" }).then(handle),
+  amortizarEmprestimo: (id: string, valor: number): Promise<Emprestimo> =>
+    afetch(url(`/emprestimos/${id}/amortizar?valor=${valor}`), { method: "POST" }).then(handle),
+  deleteAmortizacaoEmprestimo: (id: string, idx: number): Promise<Emprestimo> =>
+    afetch(url(`/emprestimos/${id}/amortizacoes/${idx}`), { method: "DELETE" }).then(handle),
+  amortizarCheque: (opId: string, idx: number, valor: number): Promise<Operacao> =>
+    afetch(url(`/operations/${opId}/cheques/${idx}/amortizar?valor=${valor}`), { method: "POST" }).then(handle),
+  deleteAmortizacaoCheque: (opId: string, idx: number, aidx: number): Promise<Operacao> =>
+    afetch(url(`/operations/${opId}/cheques/${idx}/amortizacoes/${aidx}`), { method: "DELETE" }).then(handle),
   quitarChequeAntecipado: (opId: string, idx: number): Promise<Operacao> =>
     afetch(url(`/operations/${opId}/cheques/${idx}/quitar-antecipado`), { method: "POST" }).then(handle),
   editEmprestimo: (id: string, body: Partial<{ valor_principal: number; taxa: number; prazo_dias: number; periodo_taxa: "mensal"|"diaria"; tipo_juros: "simples"|"composto"; despesa: number; observacoes: string; }>): Promise<Emprestimo> =>
