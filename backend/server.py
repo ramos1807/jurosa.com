@@ -189,6 +189,9 @@ class Cheque(BaseModel):
     data_recebimento: Optional[str] = None
     juros_pago: float = 0.0
     data_juros_inicio: Optional[str] = None
+    juros_pagamentos: Optional[List[dict]] = None
+    quitado_antecipado: Optional[bool] = False
+    desconto_antecipacao: Optional[float] = None
 
 
 class OperacaoCreate(BaseModel):
