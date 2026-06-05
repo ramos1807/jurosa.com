@@ -267,6 +267,33 @@ export default function EmprestimoDetalhe() {
     return { dias, juros: Math.round(juros * 100) / 100 };
   }, [emp]);
 
+  // Calcula juros de mora (atraso) + total a receber HOJE
+  const totalComJuros = useMemo(() => {
+    if (!emp || emp.status !== "aberto") {
+      return { juros_atraso: 0, juros_hoje: emp?.juros_total ?? 0, valor_com_juros: emp?.valor_total ?? 0, dias_atraso: 0 };
+    }
+    const venc = new Date(`${emp.data_vencimento}T00:00:00`);
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const dias_atraso = Math.max(0, Math.round((hoje.getTime() - venc.getTime()) / 86400000));
+    const i = emp.taxa / 100;
+    let juros_atraso = 0;
+    if (dias_atraso > 0) {
+      if (emp.periodo_taxa === "mensal") {
+        if (emp.tipo_juros === "simples") juros_atraso = emp.valor_principal * i * (dias_atraso / 30);
+        else juros_atraso = emp.valor_principal * (Math.pow(1 + i, dias_atraso / 30) - 1);
+      } else {
+        if (emp.tipo_juros === "simples") juros_atraso = emp.valor_principal * i * dias_atraso;
+        else juros_atraso = emp.valor_principal * (Math.pow(1 + i, dias_atraso) - 1);
+      }
+    }
+    juros_atraso = Math.round(juros_atraso * 100) / 100;
+    const juros_pendente = Math.max(0, emp.juros_total - (emp.juros_pago || 0));
+    const juros_hoje = Math.round((juros_pendente + juros_atraso) * 100) / 100;
+    const valor_com_juros = Math.round((emp.valor_principal + juros_hoje) * 100) / 100;
+    return { juros_atraso, juros_hoje, valor_com_juros, dias_atraso };
+  }, [emp]);
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -317,22 +344,29 @@ export default function EmprestimoDetalhe() {
             </View>
           </View>
           <Text style={[styles.heroValue, { color: isOpen ? colors.warning : colors.primary }]} testID="emp-total">
-            {formatBRL(emp.valor_total)}
+            {formatBRL(isOpen ? totalComJuros.valor_com_juros : emp.valor_total)}
           </Text>
           <View style={styles.heroRow}>
             <View>
-              <Text style={styles.heroLabel}>Sem juros</Text>
+              <Text style={styles.heroLabel}>Principal</Text>
               <Text style={styles.heroSmall}>{formatBRL(emp.valor_principal)}</Text>
             </View>
             <View>
-              <Text style={styles.heroLabel}>Juros</Text>
-              <Text style={[styles.heroSmall, { color: colors.primary }]}>{formatBRL(emp.juros_total)}</Text>
+              <Text style={styles.heroLabel}>Juros hoje</Text>
+              <Text style={[styles.heroSmall, { color: colors.primary }]}>{formatBRL(isOpen ? totalComJuros.juros_hoje : emp.juros_total)}</Text>
             </View>
             <View>
               <Text style={styles.heroLabel}>Prazo</Text>
               <Text style={styles.heroSmall}>{emp.prazo_dias}d</Text>
             </View>
           </View>
+          {isOpen && totalComJuros.juros_atraso > 0 && (
+            <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+              <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
+                ⚠️ {totalComJuros.dias_atraso} dia(s) vencido · juros de mora: {formatBRL(totalComJuros.juros_atraso)}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.card}>
