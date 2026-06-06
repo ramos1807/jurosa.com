@@ -95,6 +95,9 @@ export type Emprestimo = {
   status: "aberto" | "quitado";
   data_quitacao?: string | null;
   created_at: string;
+  juros_pago?: number;
+  juros_pendente?: number;
+  juros_pagamentos?: any[];
 };
 
 export type DashboardStats = {
@@ -225,6 +228,8 @@ export const api = {
     const qs = params.length ? `?${params.join("&")}` : "";
     return afetch(url(`/emprestimos/${id}/receber-juros${qs}`), { method: "POST" }).then(handle);
   },
+  prorrogarEmprestimo: (id: string, dias: 15 | 30, pagarAgora: boolean): Promise<Emprestimo> =>
+    afetch(url(`/emprestimos/${id}/prorrogar?dias=${dias}&pagar_agora=${pagarAgora}`), { method: "POST" }).then(handle),
   dividas: (): Promise<{
     total_aberto: number;
     total_vencido: number;

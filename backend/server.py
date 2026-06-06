@@ -257,6 +257,7 @@ class Emprestimo(BaseModel):
     status: Literal["aberto", "quitado"] = "aberto"
     data_quitacao: Optional[str] = None
     juros_pago: float = 0.0
+    juros_pendente: float = 0.0  # Juros acumulados via rolagem "pagar no final"
     juros_pagamentos: List[dict] = Field(default_factory=list)
     amortizacoes: List[dict] = Field(default_factory=list)
     data_juros_recebido: Optional[str] = None
@@ -934,8 +935,14 @@ async def get_emprestimo(eid: str):
 
 @protected_router.post("/emprestimos/{eid}/quitar", response_model=Emprestimo)
 async def quitar_emprestimo(eid: str):
-    """Quita o empréstimo cobrando capital + juros PROPORCIONAL aos dias realmente usados
-    desde o início do período corrente (taxa mensal ÷ 30 = juros diário)."""
+    """Quita o empréstimo cobrando: capital + juros original + juros_pendente
+    + MORA dos dias entre o ÚLTIMO vencimento e hoje (se vencido).
+
+    Tudo que cliente já pagou via rolagem "pagar agora" (juros_pago) NÃO é cobrado
+    de novo no caixa — entra como crédito que abate o saldo a pagar agora.
+
+    Mora dos dias atrasados ANTES da última rolagem é "perdoada" (já zerou ao rolar).
+    """
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Empréstimo não encontrado")
@@ -943,45 +950,60 @@ async def quitar_emprestimo(eid: str):
         raise HTTPException(400, "Empréstimo já quitado")
 
     today = datetime.now(timezone.utc).date()
-    inicio = _parse_date(row.get("data_emprestimo"))
-    dias_usados = max(1, (today - inicio).days)
+    principal = float(row.get("valor_principal", 0) or 0)
+    taxa = float(row.get("taxa", 0) or 0)
+    tipo_juros = row.get("tipo_juros", "simples")
+    periodo_taxa = row.get("periodo_taxa", "mensal")
 
-    juros_proporcional = calcular_juros(
-        row.get("valor_principal", 0),
-        dias_usados,
-        row.get("taxa", 0),
-        row.get("tipo_juros", "simples"),
-        row.get("periodo_taxa", "mensal"),
-    )
-    juros_proporcional = round(juros_proporcional, 2)
-    valor_total_final = round(row.get("valor_principal", 0) + juros_proporcional, 2)
+    juros_original = float(row.get("juros_total", 0) or 0)  # juros do contrato original (1º período)
+    juros_pendente = float(row.get("juros_pendente", 0) or 0)  # acumulado via rolagem "pagar no final"
+    juros_pago = round(float(row.get("juros_pago", 0) or 0), 2)  # já recebido via rolagem "pagar agora"
 
-    # Cliente já pagou parte dos juros antes (pagamentos parciais).
-    # Na quitação, ele paga APENAS o saldo devedor de juros (= total proporcional − já pago).
-    juros_pago_atual = round(float(row.get("juros_pago", 0) or 0), 2)
-    juros_a_pagar_agora = round(max(0.0, juros_proporcional - juros_pago_atual), 2)
+    # Mora: só dos dias entre o ÚLTIMO vencimento atual e hoje (se atrasou)
+    venc_atual = _parse_date(row.get("data_vencimento"))
+    dias_atraso = max(0, (today - venc_atual).days)
+    mora = 0.0
+    if dias_atraso > 0:
+        mora = round(calcular_juros(principal, dias_atraso, taxa, tipo_juros, periodo_taxa), 2)
+
+    # Total devido pelo cliente = principal + juros original + juros_pendente + mora
+    total_devido = round(principal + juros_original + juros_pendente + mora, 2)
+    # O que ele ainda precisa pagar agora = total devido − o que já foi pago em juros
+    saldo_a_pagar_agora = round(max(0.0, total_devido - juros_pago), 2)
+
+    # Atualiza valor_total/juros_total pra refletir o número real cobrado
+    novo_juros_total = round(juros_original + juros_pendente + mora, 2)
+    valor_total_final = round(principal + novo_juros_total, 2)
+
+    juros_pagamentos = list(row.get("juros_pagamentos") or [])
+    juros_pagamentos.append({
+        # Só o delta efetivamente entrando no caixa agora (não duplica)
+        "valor": saldo_a_pagar_agora,
+        "data": today.isoformat(),
+        "tipo": "quitacao",
+        "principal": principal,
+        "juros_original": juros_original,
+        "juros_pendente_consumido": juros_pendente,
+        "mora_cobrada": mora,
+        "dias_atraso": dias_atraso,
+        # Snapshots pra reabrir corretamente
+        "juros_total_anterior": row.get("juros_total"),
+        "valor_total_anterior": row.get("valor_total"),
+        "juros_pago_anterior": juros_pago,
+        "juros_pendente_anterior": juros_pendente,
+        "data_vencimento_anterior": row.get("data_vencimento"),
+    })
 
     updates = {
         "status": "quitado",
         "data_quitacao": today.isoformat(),
-        "juros_total": juros_proporcional,                   # recalcula pra refletir dias reais
+        "juros_total": novo_juros_total,
         "valor_total": valor_total_final,
-        # juros_pago final = todo o juros devido (= juros_proporcional)
-        "juros_pago": juros_proporcional,
-        "juros_pagamentos": (row.get("juros_pagamentos") or []) + [
-            {
-                # Só o valor ADICIONAL pago agora (delta), pra não duplicar no caixa nem no rollback
-                "valor": juros_a_pagar_agora,
-                "data": today.isoformat(),
-                "dias_usados": dias_usados,
-                "tipo": "quitacao",
-                # Snapshot pra permitir reabrir corretamente
-                "juros_total_anterior": row.get("juros_total"),
-                "valor_total_anterior": row.get("valor_total"),
-                "juros_pago_anterior": juros_pago_atual,
-            }
-        ],
-        "dias_quitacao": dias_usados,
+        # juros_pago final = total devido em juros (tudo virou receita)
+        "juros_pago": round(juros_pago + saldo_a_pagar_agora, 2),
+        "juros_pendente": 0.0,  # consumido na quitação
+        "juros_pagamentos": juros_pagamentos,
+        "dias_quitacao": dias_atraso,
     }
     await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     row.update(updates)
@@ -1205,6 +1227,69 @@ async def del_amortizacao_cheque(op_id: str, idx: int, aidx: int):
     return Operacao(**row)
 
 
+@protected_router.post("/emprestimos/{eid}/prorrogar", response_model=Emprestimo)
+async def prorrogar_emprestimo(eid: str, dias: int = 30, pagar_agora: bool = True):
+    """Prorroga o empréstimo por +15 ou +30 dias cobrando juros do novo período.
+
+    Mesma lógica do cheque:
+    - `dias`: 15 ou 30 (período fixo).
+    - `pagar_agora=True`: juros entra direto no caixa (`juros_pago` += juros).
+    - `pagar_agora=False`: juros vira "juros_pendente" — cliente paga junto ao quitar.
+
+    A `data_vencimento` é empurrada +dias a partir do vencimento atual. A mora
+    acumulada dos dias entre o vencimento anterior e a data da rolagem é
+    "perdoada" — não é cobrada na rolagem.
+    """
+    if dias not in (15, 30):
+        raise HTTPException(400, "Dias precisa ser 15 ou 30")
+    row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    if row.get("status") == "quitado":
+        raise HTTPException(400, "Empréstimo já quitado")
+
+    principal = float(row.get("valor_principal", 0) or 0)
+    taxa = float(row.get("taxa", 0) or 0)
+    periodo_taxa = row.get("periodo_taxa", "mensal")
+    if periodo_taxa == "mensal":
+        juros = round(principal * (taxa / 100) * (dias / 30.0), 2)
+    else:
+        juros = round(principal * (taxa / 100) * dias, 2)
+
+    venc_anterior = _parse_date(row.get("data_vencimento"))
+    novo_venc = venc_anterior + timedelta(days=dias)
+    today = datetime.now(timezone.utc).date()
+
+    if pagar_agora:
+        novo_juros_pago = round(float(row.get("juros_pago", 0) or 0) + juros, 2)
+        novo_juros_pendente = float(row.get("juros_pendente", 0) or 0)
+    else:
+        novo_juros_pago = float(row.get("juros_pago", 0) or 0)
+        novo_juros_pendente = round(float(row.get("juros_pendente", 0) or 0) + juros, 2)
+
+    juros_pagamentos = list(row.get("juros_pagamentos") or [])
+    juros_pagamentos.append({
+        "tipo": "rolagem",
+        "dias": dias,
+        "valor": juros,
+        "pagar_agora": bool(pagar_agora),
+        "data": today.isoformat(),
+        "vencimento_anterior": venc_anterior.isoformat(),
+        "vencimento_novo": novo_venc.isoformat(),
+    })
+
+    updates = {
+        "data_vencimento": novo_venc.isoformat(),
+        "juros_pago": novo_juros_pago,
+        "juros_pendente": novo_juros_pendente,
+        "juros_pagamentos": juros_pagamentos,
+        # Mantém prazo_dias original (informativo). data_emprestimo NÃO muda.
+    }
+    await db.emprestimos.update_one({"id": eid}, {"$set": updates})
+    row.update(updates)
+    return Emprestimo(**row)
+
+
 @protected_router.post("/emprestimos/{eid}/receber-juros", response_model=Emprestimo)
 async def receber_juros_emprestimo(
     eid: str,
@@ -1355,9 +1440,12 @@ async def edit_emprestimo(eid: str, payload: EmprestimoEdit):
 
 @protected_router.delete("/emprestimos/{eid}/pagamentos/{idx}", response_model=Emprestimo)
 async def del_pagamento_emprestimo(eid: str, idx: int):
-    """Apaga um pagamento de juros do empréstimo e RESTAURA o estado anterior
-    (data_emprestimo, data_vencimento, juros_total, valor_total) — assim o
-    cliente volta a aparecer como vencido / devedor com o estado correto.
+    """Apaga um pagamento do empréstimo e desfaz o estado anterior.
+
+    Tipos:
+    - "rolagem" (novo modelo): volta vencimento + estorna do bucket certo (juros_pago ou juros_pendente)
+    - "quitacao": reabre o empréstimo, restaura juros_total/valor_total e estorna
+    - sem tipo / legado: apenas estorna juros_pago e tenta restaurar datas
     """
     row = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
     if not row:
@@ -1366,57 +1454,85 @@ async def del_pagamento_emprestimo(eid: str, idx: int):
     if idx < 0 or idx >= len(pgs):
         raise HTTPException(404, "Pagamento inexistente")
 
-    pagamento_removido = pgs[idx]
-    valor_removido = float(pagamento_removido.get("valor", 0))
+    pag = pgs[idx]
+    valor_removido = float(pag.get("valor", 0) or 0)
+    tipo = pag.get("tipo")
     pgs.pop(idx)
-    novo_total_juros_pago = max(0.0, round(float(row.get("juros_pago", 0)) - valor_removido, 2))
     last_data = pgs[-1]["data"] if pgs else None
 
-    # Tenta restaurar o estado salvo no próprio pagamento (gravado a partir de hoje pra frente).
-    # Se não tiver (pagamento antigo), faz o melhor esforço usando data anterior ou created_at.
-    nova_data_emp = pagamento_removido.get("data_emprestimo_anterior")
-    nova_data_venc = pagamento_removido.get("data_vencimento_anterior")
-    novo_prazo = pagamento_removido.get("prazo_dias_anterior") or int(row.get("prazo_dias", 30) or 30)
-    novo_juros_total = pagamento_removido.get("juros_total_anterior")
-    novo_valor_total = pagamento_removido.get("valor_total_anterior")
-
-    if not nova_data_emp or not nova_data_venc:
-        # Fallback: empréstimos cadastrados antes desse fix não têm os campos _anterior.
-        if pgs:
-            nova_data_emp = pgs[-1].get("data") or row.get("data_emprestimo")
-        else:
-            created_at = row.get("created_at") or ""
-            nova_data_emp = created_at[:10] if len(created_at) >= 10 else row.get("data_emprestimo")
-        try:
-            base = _parse_date(nova_data_emp)
-            nova_data_venc = (base + timedelta(days=novo_prazo)).isoformat()
-        except Exception:
-            nova_data_venc = row.get("data_vencimento")
-
-    if novo_juros_total is None or novo_valor_total is None:
-        try:
-            novo_juros_total = calcular_juros(
-                float(row.get("valor_principal", 0) or 0),
-                novo_prazo,
-                float(row.get("taxa", 0) or 0),
-                row.get("tipo_juros", "simples"),
-                row.get("periodo_taxa", "mensal"),
-            )
-            novo_valor_total = round(float(row.get("valor_principal", 0) or 0) + novo_juros_total, 2)
-        except Exception:
-            novo_juros_total = row.get("juros_total", 0)
-            novo_valor_total = row.get("valor_total", 0)
-
-    updates = {
+    updates: dict = {
         "juros_pagamentos": pgs,
-        "juros_pago": novo_total_juros_pago,
         "data_juros_recebido": last_data,
-        "data_emprestimo": nova_data_emp,
-        "data_vencimento": nova_data_venc,
-        "prazo_dias": novo_prazo,
-        "juros_total": round(float(novo_juros_total), 2),
-        "valor_total": round(float(novo_valor_total), 2),
     }
+
+    if tipo == "rolagem":
+        # Desfaz rolagem: volta vencimento, estorna do bucket certo
+        venc_anterior = pag.get("vencimento_anterior")
+        if venc_anterior:
+            updates["data_vencimento"] = venc_anterior
+        if pag.get("pagar_agora"):
+            updates["juros_pago"] = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_removido, 2))
+        else:
+            updates["juros_pendente"] = max(0.0, round(float(row.get("juros_pendente", 0) or 0) - valor_removido, 2))
+    elif tipo == "quitacao":
+        # Reabre o empréstimo
+        updates["status"] = "aberto"
+        updates["data_quitacao"] = None
+        # Restaura snapshots
+        if pag.get("juros_total_anterior") is not None:
+            updates["juros_total"] = pag["juros_total_anterior"]
+        if pag.get("valor_total_anterior") is not None:
+            updates["valor_total"] = pag["valor_total_anterior"]
+        if pag.get("juros_pago_anterior") is not None:
+            updates["juros_pago"] = pag["juros_pago_anterior"]
+        if pag.get("juros_pendente_anterior") is not None:
+            updates["juros_pendente"] = pag["juros_pendente_anterior"]
+        if pag.get("data_vencimento_anterior"):
+            updates["data_vencimento"] = pag["data_vencimento_anterior"]
+    else:
+        # Legado: estorna juros_pago e tenta restaurar datas
+        novo_total_juros_pago = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_removido, 2))
+        updates["juros_pago"] = novo_total_juros_pago
+        nova_data_emp = pag.get("data_emprestimo_anterior")
+        nova_data_venc = pag.get("data_vencimento_anterior")
+        novo_prazo = pag.get("prazo_dias_anterior") or int(row.get("prazo_dias", 30) or 30)
+        novo_juros_total = pag.get("juros_total_anterior")
+        novo_valor_total = pag.get("valor_total_anterior")
+
+        if not nova_data_emp or not nova_data_venc:
+            if pgs:
+                nova_data_emp = pgs[-1].get("data") or row.get("data_emprestimo")
+            else:
+                created_at = row.get("created_at") or ""
+                nova_data_emp = created_at[:10] if len(created_at) >= 10 else row.get("data_emprestimo")
+            try:
+                base = _parse_date(nova_data_emp)
+                nova_data_venc = (base + timedelta(days=novo_prazo)).isoformat()
+            except Exception:
+                nova_data_venc = row.get("data_vencimento")
+
+        if novo_juros_total is None or novo_valor_total is None:
+            try:
+                novo_juros_total = calcular_juros(
+                    float(row.get("valor_principal", 0) or 0),
+                    novo_prazo,
+                    float(row.get("taxa", 0) or 0),
+                    row.get("tipo_juros", "simples"),
+                    row.get("periodo_taxa", "mensal"),
+                )
+                novo_valor_total = round(float(row.get("valor_principal", 0) or 0) + novo_juros_total, 2)
+            except Exception:
+                novo_juros_total = row.get("juros_total", 0)
+                novo_valor_total = row.get("valor_total", 0)
+
+        updates.update({
+            "data_emprestimo": nova_data_emp,
+            "data_vencimento": nova_data_venc,
+            "prazo_dias": novo_prazo,
+            "juros_total": round(float(novo_juros_total), 2),
+            "valor_total": round(float(novo_valor_total), 2),
+        })
+
     await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     row.update(updates)
     return Emprestimo(**row)
@@ -2034,6 +2150,7 @@ async def dashboard():
         for e in emps if e.get("status") == "aberto"
     )
     emp_aberto_juros_pago_bruto = sum(e.get("juros_pago", 0) or 0 for e in emps if e.get("status") == "aberto")
+    emp_aberto_juros_pendente_bruto = sum(e.get("juros_pendente", 0) or 0 for e in emps if e.get("status") == "aberto")
     # NO modelo novo de cheque: juros_pago é receita SEPARADA (entrou no caixa via rolagem "pagar agora")
     # — NÃO desconta do face. Cliente ainda deve o face inteiro + juros_pendente.
     # Por isso NÃO subtrai cheques_aberto_juros_pago do "a receber bruto" — só do empréstimo.
@@ -2041,6 +2158,7 @@ async def dashboard():
         cheques_aberto_face
         + cheques_juros_pendente
         + emp_aberto_valor_total
+        + emp_aberto_juros_pendente_bruto
         + juros_atraso_total
         - emp_aberto_juros_pago_bruto,
         2,

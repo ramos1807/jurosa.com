@@ -38,9 +38,10 @@ export default function EmprestimoDetalhe() {
   const [cliente, setCliente] = useState<Client | null>(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
-  const [showRecJuros, setShowRecJuros] = useState(false);
-  const [recValor, setRecValor] = useState("");
-  const [recSaving, setRecSaving] = useState(false);
+  const [showProrrog, setShowProrrog] = useState(false);
+  const [prorrogDias, setProrrogDias] = useState<15 | 30>(30);
+  const [prorrogPagarAgora, setProrrogPagarAgora] = useState(true);
+  const [prorrogSaving, setProrrogSaving] = useState(false);
   const [showAmort, setShowAmort] = useState(false);
   const [amortValor, setAmortValor] = useState("");
   const [amortSaving, setAmortSaving] = useState(false);
@@ -204,15 +205,34 @@ export default function EmprestimoDetalhe() {
   const toggleStatus = async () => {
     if (!emp) return;
     if (emp.status === "aberto") {
+      // Novo modelo: total = principal + juros original + juros_pendente + mora (atual)
+      // − juros_pago (já entrou no caixa via rolagem)
+      const principal = emp.valor_principal || 0;
+      const jurosOriginal = emp.juros_total || 0;
+      const jurosPendente = emp.juros_pendente || 0;
       const jurosPago = emp.juros_pago || 0;
-      const jurosRestante = Math.max(0, jurosUsadoHoje.juros - jurosPago);
-      const totalAReceber = emp.valor_principal + jurosRestante;
-      const jurosDetalhe = jurosPago > 0
-        ? `Juros proporcional (${jurosUsadoHoje.dias}d): ${formatBRL(jurosUsadoHoje.juros)}\nJá pago: ${formatBRL(jurosPago)}\nJuros a pagar agora: ${formatBRL(jurosRestante)}`
-        : `Juros proporcional: ${formatBRL(jurosUsadoHoje.juros)}`;
+      // mora: dias entre data_vencimento atual e hoje
+      const venc = new Date(`${emp.data_vencimento}T00:00:00`);
+      const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+      const diasAtraso = Math.max(0, Math.round((hoje.getTime() - venc.getTime()) / 86400000));
+      const i = (emp.taxa || 0) / 100;
+      const mora = diasAtraso > 0
+        ? (emp.periodo_taxa === "mensal" ? principal * i * (diasAtraso / 30) : principal * i * diasAtraso)
+        : 0;
+      const totalDevido = principal + jurosOriginal + jurosPendente + mora;
+      const saldoAPagar = Math.max(0, totalDevido - jurosPago);
+
+      const linhas: string[] = [
+        `Capital: ${formatBRL(principal)}`,
+        `Juros original: ${formatBRL(jurosOriginal)}`,
+      ];
+      if (jurosPendente > 0) linhas.push(`Juros pendente (rolagens): ${formatBRL(jurosPendente)}`);
+      if (mora > 0) linhas.push(`Mora (${diasAtraso}d atrasado): ${formatBRL(mora)}`);
+      if (jurosPago > 0) linhas.push(`Juros já recebido: −${formatBRL(jurosPago)}`);
+
       Alert.alert(
         "Quitar empréstimo?",
-        `Cliente usou o dinheiro por ${jurosUsadoHoje.dias} dia(s).\n\nCapital: ${formatBRL(emp.valor_principal)}\n${jurosDetalhe}\n──────────────\nTotal a receber agora: ${formatBRL(totalAReceber)}\n\nConfirmar quitação?`,
+        `${linhas.join("\n")}\n──────────────\nTotal a receber agora: ${formatBRL(saldoAPagar)}\n\nConfirmar quitação?`,
         [
           { text: "Cancelar", style: "cancel" },
           {
@@ -278,12 +298,25 @@ export default function EmprestimoDetalhe() {
     } finally { setESaving(false); }
   };
 
-  const onReceberJuros = () => {
+  const abrirProrrog = () => {
     if (!emp) return;
-    // Abre o modal pré-preenchendo com o juros AINDA devido (descontando o que já foi pago)
-    const jurosRestante = Math.max(0, jurosUsadoHoje.juros - (emp.juros_pago || 0));
-    setRecValor(jurosRestante.toFixed(2).replace(".", ","));
-    setShowRecJuros(true);
+    setProrrogDias(30);
+    setProrrogPagarAgora(true);
+    setShowProrrog(true);
+  };
+
+  const confirmarProrrog = async () => {
+    if (!emp) return;
+    setProrrogSaving(true);
+    try {
+      const next = await api.prorrogarEmprestimo(emp.id, prorrogDias, prorrogPagarAgora);
+      setEmp(next);
+      setShowProrrog(false);
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setProrrogSaving(false);
+    }
   };
 
   const onAmortizar = () => {
@@ -319,41 +352,6 @@ export default function EmprestimoDetalhe() {
       Alert.alert("Erro", e?.message ?? "Falha");
     } finally {
       setAmortSaving(false);
-    }
-  };
-
-  const confirmarReceberJuros = async () => {
-    if (!emp) return;
-    const valorNum = parseBRL(recValor);
-    if (!valorNum || valorNum <= 0) {
-      Alert.alert("Atenção", "Informe um valor maior que zero.");
-      return;
-    }
-    setRecSaving(true);
-    try {
-      const next = await api.receberJurosEmprestimo(emp.id, undefined, valorNum);
-      setEmp(next);
-      setShowRecJuros(false);
-      setRecValor("");
-      // Mostra info do que aconteceu
-      const restante = jurosUsadoHoje.juros - valorNum;
-      if (Math.abs(restante) < 0.01) {
-        Alert.alert("Recebimento integral", "Empréstimo rolado por mais um período completo.");
-      } else if (restante > 0) {
-        Alert.alert(
-          "Recebimento parcial",
-          `Recebido R$ ${valorNum.toFixed(2).replace(".", ",")}.\nFaltam R$ ${restante.toFixed(2).replace(".", ",")} (≈ ${(restante / (jurosUsadoHoje.juros / Math.max(jurosUsadoHoje.dias, 1))).toFixed(1)} dias) que continuam como saldo devedor.`,
-        );
-      } else {
-        Alert.alert(
-          "Pagamento antecipado",
-          `Cliente adiantou R$ ${Math.abs(restante).toFixed(2).replace(".", ",")} além do devido. Vencimento foi pro futuro.`,
-        );
-      }
-    } catch (e: any) {
-      Alert.alert("Erro", e?.message ?? "Falha");
-    } finally {
-      setRecSaving(false);
     }
   };
 
@@ -552,7 +550,10 @@ export default function EmprestimoDetalhe() {
           <Row label="Taxa" value={`${emp.taxa.toFixed(2).replace(".", ",")}% ${emp.periodo_taxa === "mensal" ? "a.m." : "a.d."}`} mono />
           {!!emp.despesa && <Row label="Despesa" value={formatBRL(emp.despesa)} mono />}
           {!!emp.juros_pago && (
-            <Row label="Juros já recebidos" value={`${formatBRL(emp.juros_pago)}${emp.data_juros_recebido ? ` em ${isoToBrDate(emp.data_juros_recebido)}` : ""}`} />
+            <Row label="Juros recebido (caixa)" value={`${formatBRL(emp.juros_pago)}${emp.data_juros_recebido ? ` em ${isoToBrDate(emp.data_juros_recebido)}` : ""}`} />
+          )}
+          {!!emp.juros_pendente && emp.juros_pendente > 0 && (
+            <Row label="Juros pendente (a receber)" value={formatBRL(emp.juros_pendente)} />
           )}
           {emp.data_quitacao && <Row label="Quitado em" value={isoToBrDate(emp.data_quitacao)} mono />}
         </View>
@@ -643,12 +644,12 @@ export default function EmprestimoDetalhe() {
             <>
               <TouchableOpacity
                 style={styles.recJurosBtn}
-                onPress={onReceberJuros}
+                onPress={abrirProrrog}
                 disabled={acting}
-                testID="emp-receber-juros"
+                testID="emp-prorrogar"
               >
-                <Ionicons name="trending-up" size={16} color={colors.warning} />
-                <Text style={styles.recJurosText}>Receber só os juros (rolagem)</Text>
+                <Ionicons name="calendar" size={16} color={colors.warning} />
+                <Text style={styles.recJurosText}>Receber juros e prorrogar</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
@@ -735,78 +736,81 @@ export default function EmprestimoDetalhe() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Modal de receber juros com valor parcial/total */}
-      <Modal visible={showRecJuros} animationType="slide" transparent onRequestClose={() => setShowRecJuros(false)}>
+      {/* Modal de prorrogação (rolagem +15 / +30) */}
+      <Modal visible={showProrrog} animationType="slide" transparent onRequestClose={() => setShowProrrog(false)}>
         <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowRecJuros(false)} />
+          <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowProrrog(false)} />
           <View style={styles.editSheet}>
             <View style={styles.editDrag} />
-            <Text style={styles.editTitle}>Receber juros</Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
-              Cliente usou o dinheiro por {jurosUsadoHoje.dias} dia(s). Juros devido: <Text style={{ color: colors.primary, fontWeight: "700" }}>{formatBRL(Math.max(0, jurosUsadoHoje.juros - (emp?.juros_pago || 0)))}</Text>
-              {(emp?.juros_pago || 0) > 0 ? (
-                <Text style={{ color: colors.textTertiary, fontSize: 11 }}>
-                  {"\n"}(Bruto: {formatBRL(jurosUsadoHoje.juros)} − já pago: {formatBRL(emp?.juros_pago || 0)})
-                </Text>
-              ) : null}
-            </Text>
+            <Text style={styles.editTitle}>Receber juros e prorrogar</Text>
+            {emp && (() => {
+              const principal = emp.valor_principal || 0;
+              const taxaPerc = emp.taxa || 0;
+              const j = emp.periodo_taxa === "mensal"
+                ? principal * (taxaPerc / 100) * (prorrogDias / 30)
+                : principal * (taxaPerc / 100) * prorrogDias;
+              const vAtual = new Date(`${emp.data_vencimento}T00:00:00`);
+              vAtual.setDate(vAtual.getDate() + prorrogDias);
+              const novoVencStr = `${String(vAtual.getDate()).padStart(2, "0")}/${String(vAtual.getMonth()+1).padStart(2,"0")}/${vAtual.getFullYear()}`;
+              return (
+                <>
+                  <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
+                    Principal <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>{formatBRL(principal)}</Text> · Taxa {taxaPerc.toFixed(2).replace(".", ",")}%/mês
+                  </Text>
 
-            <Text style={styles.editLabel}>Valor a receber</Text>
-            <View style={{ position: "relative", justifyContent: "center" }}>
-              <Text style={{ position: "absolute", left: 12, color: colors.textTertiary, fontSize: 14, fontWeight: "600", zIndex: 1 }}>R$</Text>
-              <TextInput
-                style={[styles.editInput, { paddingLeft: 36, fontFamily: "monospace" }]}
-                value={recValor}
-                onChangeText={(t) => setRecValor(formatCurrencyInput(t))}
-                keyboardType="numeric"
-                placeholder="0,00"
-                placeholderTextColor={colors.textTertiary}
-                testID="rec-juros-valor"
-              />
-            </View>
-            <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 6, marginBottom: space.md }}>
-              • Igual ou maior que o devido → rola o empréstimo por mais {emp?.prazo_dias ?? 30} dias{"\n"}
-              • Menor que o devido → recebe parcial e deixa o restante em aberto
-            </Text>
+                  <Text style={styles.editLabel}>Prazo da prorrogação</Text>
+                  <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+                    {[15, 30].map((d) => (
+                      <TouchableOpacity
+                        key={d}
+                        style={[styles.suggestBtn, prorrogDias === d && { backgroundColor: "rgba(16,185,129,0.20)", borderColor: colors.primary, borderWidth: 2 }]}
+                        onPress={() => setProrrogDias(d as 15 | 30)}
+                      >
+                        <Text style={[styles.suggestText, prorrogDias === d && { color: colors.primary, fontSize: 14 }]}>+{d} dias</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
 
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
-              <TouchableOpacity
-                style={[styles.suggestBtn]}
-                onPress={() => {
-                  if (!emp) return;
-                  const restante = Math.max(0, jurosUsadoHoje.juros - (emp.juros_pago || 0));
-                  setRecValor(restante.toFixed(2).replace(".", ","));
-                }}
-              >
-                <Text style={styles.suggestText}>Total devido</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.suggestBtn}
-                onPress={() => {
-                  // Juros equivalente a 30 dias = juros do período padrão (prazo)
-                  // Para taxa mensal, são exatamente 30 dias do principal × taxa
-                  if (!emp) return;
-                  const j30 = (emp.valor_principal || 0) * ((emp.taxa || 0) / 100);
-                  setRecValor(j30.toFixed(2).replace(".", ","));
-                }}
-              >
-                <Text style={styles.suggestText}>30 dias</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.suggestBtn}
-                onPress={() => setRecValor((jurosUsadoHoje.juros / 2).toFixed(2).replace(".", ","))}
-              >
-                <Text style={styles.suggestText}>50%</Text>
-              </TouchableOpacity>
-            </View>
+                  <Text style={styles.editLabel}>Quando recebe os juros?</Text>
+                  <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
+                    <TouchableOpacity
+                      style={[styles.suggestBtn, prorrogPagarAgora && { backgroundColor: "rgba(16,185,129,0.20)", borderColor: colors.primary, borderWidth: 2 }]}
+                      onPress={() => setProrrogPagarAgora(true)}
+                    >
+                      <Text style={[styles.suggestText, prorrogPagarAgora && { color: colors.primary }]}>💰 Pagar agora</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.suggestBtn, !prorrogPagarAgora && { backgroundColor: "rgba(245,158,11,0.20)", borderColor: colors.warning, borderWidth: 2 }]}
+                      onPress={() => setProrrogPagarAgora(false)}
+                    >
+                      <Text style={[styles.suggestText, !prorrogPagarAgora && { color: colors.warning }]}>⏳ Pagar no final</Text>
+                    </TouchableOpacity>
+                  </View>
 
+                  <View style={{ padding: 12, borderRadius: radius.md, backgroundColor: colors.inputBg, borderWidth: 1, borderColor: colors.border, marginBottom: space.md }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
+                      <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Juros (+{prorrogDias}d)</Text>
+                      <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 14, fontWeight: "700" }}>{formatBRL(j)}</Text>
+                    </View>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
+                      <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Novo vencimento</Text>
+                      <Text style={{ color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700" }}>{novoVencStr}</Text>
+                    </View>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
+                      <Text style={{ color: colors.textSecondary, fontSize: 13 }}>{prorrogPagarAgora ? "Entrará no caixa hoje" : "Acumulado a receber"}</Text>
+                      <Text style={{ color: prorrogPagarAgora ? colors.primary : colors.warning, fontFamily: "monospace", fontSize: 14, fontWeight: "700" }}>{formatBRL(j)}</Text>
+                    </View>
+                  </View>
+                </>
+              );
+            })()}
             <TouchableOpacity
-              style={[styles.saveEditBtn, recSaving && { opacity: 0.6 }]}
-              onPress={confirmarReceberJuros}
-              disabled={recSaving}
-              testID="rec-juros-confirmar"
+              style={[styles.saveEditBtn, prorrogSaving && { opacity: 0.6 }]}
+              onPress={confirmarProrrog}
+              disabled={prorrogSaving}
+              testID="emp-prorrog-confirmar"
             >
-              {recSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar recebimento</Text>}
+              {prorrogSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar prorrogação</Text>}
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
