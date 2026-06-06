@@ -47,6 +47,8 @@ export type Cheque = {
   recebido?: boolean;
   data_recebimento?: string | null;
   juros_pago?: number;
+  juros_pendente?: number;
+  juros_pagamentos?: any[];
 };
 
 export type Client = {
@@ -200,6 +202,8 @@ export const api = {
     afetch(url(`/operations/${opId}/cheques/${idx}/devolver`), { method: "POST" }).then(handle),
   receberJurosCheque: (opId: string, idx: number, valor?: number): Promise<Operacao> =>
     afetch(url(`/operations/${opId}/cheques/${idx}/receber-juros${valor !== undefined ? `?valor=${valor}` : ""}`), { method: "POST" }).then(handle),
+  prorrogarCheque: (opId: string, idx: number, dias: 15 | 30, pagarAgora: boolean): Promise<Operacao> =>
+    afetch(url(`/operations/${opId}/cheques/${idx}/prorrogar?dias=${dias}&pagar_agora=${pagarAgora}`), { method: "POST" }).then(handle),
   deletePagamentoCheque: (opId: string, idx: number, pidx: number): Promise<Operacao> =>
     afetch(url(`/operations/${opId}/cheques/${idx}/pagamentos/${pidx}`), { method: "DELETE" }).then(handle),
   amortizarEmprestimo: (id: string, valor: number): Promise<Emprestimo> =>

@@ -188,6 +188,7 @@ class Cheque(BaseModel):
     recebido: bool = False
     data_recebimento: Optional[str] = None
     juros_pago: float = 0.0
+    juros_pendente: float = 0.0  # Juros acumulados via rolagem "pagar no final" (não entraram no caixa ainda)
     data_juros_inicio: Optional[str] = None
     juros_pagamentos: Optional[List[dict]] = None
     amortizacoes: Optional[List[dict]] = None
@@ -509,8 +510,16 @@ async def receber_cheque(op_id: str, idx: int):
     cheques = row.get("cheques", [])
     if idx < 0 or idx >= len(cheques):
         raise HTTPException(404, "Cheque inexistente")
-    cheques[idx]["recebido"] = True
-    cheques[idx]["data_recebimento"] = datetime.now(timezone.utc).date().isoformat()
+    ch = cheques[idx]
+    # Quando o cheque é recebido, o juros_pendente acumulado (rolagem "pagar no final") entra no caixa
+    # — vira juros_pago para contabilidade do dashboard
+    pendente = float(ch.get("juros_pendente", 0) or 0)
+    if pendente > 0:
+        ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + pendente, 2)
+        ch["juros_pendente"] = 0.0
+    ch["recebido"] = True
+    ch["data_recebimento"] = datetime.now(timezone.utc).date().isoformat()
+    cheques[idx] = ch
     await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
     row["cheques"] = cheques
     return Operacao(**row)
@@ -657,11 +666,29 @@ async def del_pagamento_cheque(op_id: str, idx: int, pidx: int):
 
     pag = pgs[pidx]
     valor_removido = float(pag.get("valor", 0) or 0)
-    is_legado = bool(pag.get("vencimento_anterior"))
+    tipo_pag = pag.get("tipo")
+    is_rolagem = tipo_pag == "rolagem"
+    is_legado = bool(pag.get("vencimento_anterior")) and not is_rolagem
     pgs.pop(pidx)
 
-    # Estorna juros_pago
-    ch["juros_pago"] = max(0.0, round(float(ch.get("juros_pago", 0) or 0) - valor_removido, 2))
+    if is_rolagem:
+        # Desfaz a rolagem: volta o vencimento anterior, estorna do bucket certo
+        venc_anterior = pag.get("vencimento_anterior")
+        if venc_anterior:
+            ch["vencimento"] = venc_anterior
+            try:
+                op_start = _parse_date(row.get("data_operacao"))
+                venc_d = _parse_date(venc_anterior)
+                ch["dias"] = max(0, (venc_d - op_start).days)
+            except Exception:
+                pass
+        if pag.get("pagar_agora"):
+            ch["juros_pago"] = max(0.0, round(float(ch.get("juros_pago", 0) or 0) - valor_removido, 2))
+        else:
+            ch["juros_pendente"] = max(0.0, round(float(ch.get("juros_pendente", 0) or 0) - valor_removido, 2))
+    else:
+        # Estorna juros_pago (parcial simples)
+        ch["juros_pago"] = max(0.0, round(float(ch.get("juros_pago", 0) or 0) - valor_removido, 2))
 
     # Rollback compat: se for pagamento LEGADO (que mexia em vencimento), restaura snapshot
     if is_legado:
@@ -762,6 +789,74 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
         "dias_usados": dias_usados,
         "juros_devido_no_momento": juros_devido_total,
         "tipo": "parcial",
+    })
+    ch["juros_pagamentos"] = existing_pgs
+    cheques[idx] = ch
+
+    await db.operations.update_one(
+        {"id": op_id},
+        {"$set": {"cheques": cheques}},
+    )
+    row["cheques"] = cheques
+    return Operacao(**row)
+
+
+@protected_router.post("/operations/{op_id}/cheques/{idx}/prorrogar", response_model=Operacao)
+async def prorrogar_cheque(op_id: str, idx: int, dias: int = 30, pagar_agora: bool = True):
+    """Prorroga o cheque por +15 ou +30 dias cobrando juros do novo período.
+
+    - `dias`: 15 ou 30 (período fixo, sem cálculo diário).
+    - `pagar_agora=True`: juros entra direto no caixa (`juros_pago` += juros).
+    - `pagar_agora=False`: juros vira "juros pendente" — cliente paga no final junto com o face.
+
+    Em ambos os casos, o `vencimento` do cheque é empurrado para frente em `dias`.
+    """
+    if dias not in (15, 30):
+        raise HTTPException(400, "Dias precisa ser 15 ou 30")
+    row = await db.operations.find_one({"id": op_id}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Operação não encontrada")
+    cheques = row.get("cheques", [])
+    if idx < 0 or idx >= len(cheques):
+        raise HTTPException(404, "Cheque inexistente")
+    ch = cheques[idx]
+    if ch.get("recebido"):
+        raise HTTPException(400, "Cheque já recebido")
+
+    valor_face = float(ch.get("valor", 0) or 0)
+    taxa = float(row.get("taxa", 0) or 0)
+    # Juros fixo por período: face × (taxa%/30) × dias para mensal, ou face × taxa% × dias para diária
+    if row.get("periodo_taxa", "mensal") == "mensal":
+        juros = round(valor_face * (taxa / 100) * (dias / 30.0), 2)
+    else:
+        juros = round(valor_face * (taxa / 100) * dias, 2)
+
+    venc_anterior = _parse_date(ch.get("vencimento"))
+    novo_venc = venc_anterior + timedelta(days=dias)
+    today = datetime.now(timezone.utc).date()
+
+    if pagar_agora:
+        ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + juros, 2)
+    else:
+        ch["juros_pendente"] = round(float(ch.get("juros_pendente", 0) or 0) + juros, 2)
+
+    ch["vencimento"] = novo_venc.isoformat()
+    # Re-atualiza prazo informativo (dias do início da operação até o novo venc)
+    try:
+        op_start = _parse_date(row.get("data_operacao"))
+        ch["dias"] = max(0, (novo_venc - op_start).days)
+    except Exception:
+        pass
+
+    existing_pgs = list(ch.get("juros_pagamentos") or [])
+    existing_pgs.append({
+        "tipo": "rolagem",
+        "dias": dias,
+        "valor": juros,
+        "pagar_agora": bool(pagar_agora),
+        "data": today.isoformat(),
+        "vencimento_anterior": venc_anterior.isoformat(),
+        "vencimento_novo": novo_venc.isoformat(),
     })
     ch["juros_pagamentos"] = existing_pgs
     cheques[idx] = ch
@@ -1851,11 +1946,11 @@ async def dashboard():
     cheques_recebidos_qtd = 0
     cheques_aberto_qtd = 0
     cheques_juros_pago = 0.0
+    cheques_juros_pendente = 0.0  # Acumulado via rolagem "pagar no final"
     today_date = datetime.now(timezone.utc).date()
-    # === JUROS DE ATRASO/MORA (proporcional aos dias vencidos) ===
+    # Cheques: modelo novo NÃO calcula mora diária. Mora pendente = juros_pendente acumulado.
     cheques_juros_atraso = 0.0
     emp_juros_atraso = 0.0
-    # Mora pendente (descontando o que o cliente já pagou em juros parciais)
     cheques_juros_atraso_pendente = 0.0
     emp_juros_atraso_pendente = 0.0
     for o in ops:
@@ -1868,26 +1963,8 @@ async def dashboard():
                 cheques_aberto_face += ch.get("valor", 0)
                 cheques_aberto_liquido += ch.get("liquido", 0) or 0
                 cheques_aberto_qtd += 1
-                # Calcula juros extra pelos dias vencidos do cheque
-                try:
-                    venc_ch = _parse_date(ch.get("vencimento"))
-                    dias_atraso_ch = max(0, (today_date - venc_ch).days)
-                    if dias_atraso_ch > 0:
-                        juros_atraso_ch = calcular_juros(
-                            float(ch.get("valor", 0) or 0),
-                            dias_atraso_ch,
-                            float(o.get("taxa", 0) or 0),
-                            o.get("tipo_juros", "simples"),
-                            o.get("periodo_taxa", "mensal"),
-                        )
-                        cheques_juros_atraso += juros_atraso_ch
-                        # Mora pendente = total devido (juros_periodo + mora) − pago, capped na mora
-                        juros_periodo_ch = float(ch.get("juros", 0) or 0)
-                        pago_ch = float(ch.get("juros_pago", 0) or 0)
-                        restante_total = max(0.0, (juros_periodo_ch + juros_atraso_ch) - pago_ch)
-                        cheques_juros_atraso_pendente += min(restante_total, juros_atraso_ch)
-                except Exception:
-                    pass
+                # Acumula juros pendente (rolagem "pagar no final")
+                cheques_juros_pendente += ch.get("juros_pendente", 0) or 0
 
     # Empréstimos
     emp_principal = sum(e.get("valor_principal", 0) for e in emps)
@@ -1964,6 +2041,7 @@ async def dashboard():
     )
     valor_a_receber_bruto = round(
         cheques_aberto_face
+        + cheques_juros_pendente
         + emp_aberto_valor_total
         + juros_atraso_total
         - emp_aberto_juros_pago_bruto
