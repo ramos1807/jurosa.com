@@ -601,43 +601,6 @@ export default function EmprestimoDetalhe() {
           </View>
         )}
 
-        {isOpen && (
-          <View style={[styles.card, { borderColor: "rgba(245,158,11,0.4)" }]}>
-            <Text style={[styles.section, { color: colors.warning }]}>
-              JUROS A RECEBER HOJE
-            </Text>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
-              <View>
-                <Text style={styles.heroLabel}>Dias usados</Text>
-                <Text style={{ color: colors.textPrimary, fontFamily: "monospace", fontSize: 18, fontWeight: "700", marginTop: 2 }}>
-                  {jurosUsadoHoje.dias_restantes} {jurosUsadoHoje.dias_restantes === 1 ? "dia" : "dias"}
-                </Text>
-                {(emp.juros_pago || 0) > 0 && jurosUsadoHoje.dias_restantes !== jurosUsadoHoje.dias && (
-                  <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
-                    de {jurosUsadoHoje.dias} dias totais
-                  </Text>
-                )}
-              </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text style={styles.heroLabel}>Juros a receber</Text>
-                <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 22, fontWeight: "800", marginTop: 2 }}>
-                  {formatBRL(jurosUsadoHoje.juros_restante)}
-                </Text>
-                {(emp.juros_pago || 0) > 0 && (
-                  <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
-                    Já pago: {formatBRL(emp.juros_pago || 0)}
-                  </Text>
-                )}
-              </View>
-            </View>
-            <Text style={[styles.heroLabel, { marginTop: 8 }]}>
-              {emp.periodo_taxa === "mensal"
-                ? `Taxa ${emp.taxa.toFixed(2).replace(".", ",")}% ao mês ÷ 30 = juros diário proporcional`
-                : `Taxa ${emp.taxa.toFixed(2).replace(".", ",")}% ao dia × ${jurosUsadoHoje.dias} dia(s)`}
-            </Text>
-          </View>
-        )}
-
         {/* Ações principais (dentro do ScrollView, NÃO fixas no rodapé) */}
         <View style={styles.actionsBlock}>
           {isOpen && (
