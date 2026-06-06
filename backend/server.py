@@ -1833,6 +1833,7 @@ async def dividas():
         principal = float(e.get("valor_principal", 0) or 0)
         juros_periodo = float(e.get("juros_total", 0) or 0)
         juros_pago = float(e.get("juros_pago", 0) or 0)
+        juros_pendente = float(e.get("juros_pendente", 0) or 0)
         juros_atraso = 0.0
         if dias_atraso > 0:
             try:
@@ -1845,8 +1846,8 @@ async def dividas():
                 )
             except Exception:
                 juros_atraso = 0.0
-        # juros_hoje = juros do período + mora de atraso − juros já pago (parcial)
-        juros_hoje = round(juros_periodo + juros_atraso - juros_pago, 2)
+        # juros_hoje = juros original + juros_pendente (rolagens não pagas) + mora − juros já pago
+        juros_hoje = round(juros_periodo + juros_pendente + juros_atraso - juros_pago, 2)
         if juros_hoje < 0:
             juros_hoje = 0.0
         valor_com_juros = round(principal + juros_hoje, 2)
@@ -2014,7 +2015,7 @@ async def devedores():
             "emp_valor": 0.0,
         })
         cur["emp_qtd"] += 1
-        cur["emp_valor"] += e.get("valor_principal", 0) + e.get("juros_total", 0)
+        cur["emp_valor"] += e.get("valor_principal", 0) + e.get("juros_total", 0) + e.get("juros_pendente", 0) - e.get("juros_pago", 0)
 
     # Enrich with telefone from clients collection
     tel_by_id = {c["id"]: c.get("telefone", "") for c in clients}
