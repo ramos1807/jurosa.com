@@ -12,12 +12,15 @@ import {
   KeyboardAvoidingView,
   Platform,
   TextInput,
+  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 
-import { api, Emprestimo } from "@/src/lib/api";
+import { api, Emprestimo, Client } from "@/src/lib/api";
 import {
   brDateToISO,
   formatBRL,
@@ -32,6 +35,7 @@ export default function EmprestimoDetalhe() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [emp, setEmp] = useState<Emprestimo | null>(null);
+  const [cliente, setCliente] = useState<Client | null>(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [showRecJuros, setShowRecJuros] = useState(false);
@@ -43,16 +47,27 @@ export default function EmprestimoDetalhe() {
 
   useEffect(() => {
     if (!id) return;
-    api
-      .getEmprestimo(id)
-      .then(setEmp)
-      .catch((e) => Alert.alert("Erro", e?.message ?? "Falha"))
-      .finally(() => setLoading(false));
+    (async () => {
+      try {
+        const e = await api.getEmprestimo(id);
+        setEmp(e);
+        if (e.client_id) {
+          const list = await api.listClients();
+          setCliente(list.find((c) => c.id === e.client_id) || null);
+        }
+      } catch (err: any) {
+        Alert.alert("Erro", err?.message ?? "Falha");
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, [id]);
 
   const buildRecibo = (e: Emprestimo) =>
     [
-      "=== RECIBO DE EMPRÉSTIMO ===",
+      "*CredFácil*",
+      "Recibo de Empréstimo",
+      "",
       `Cliente: ${e.client_name || "—"}`,
       `Data do empréstimo: ${isoToBrDate(e.data_emprestimo)}`,
       `Vencimento: ${isoToBrDate(e.data_vencimento)} (${e.prazo_dias} dias)`,
@@ -62,12 +77,80 @@ export default function EmprestimoDetalhe() {
       `Juros: ${formatBRL(e.juros_total)}`,
       `Valor com juros (a receber): ${formatBRL(e.valor_total)}`,
       e.despesa ? `Despesa: ${formatBRL(e.despesa)}` : "",
+      e.juros_pago ? `Juros já recebidos: ${formatBRL(e.juros_pago)}` : "",
       "",
       `Status: ${e.status.toUpperCase()}`,
+      e.data_quitacao ? `Quitado em: ${isoToBrDate(e.data_quitacao)}` : "",
       e.observacoes ? `Obs: ${e.observacoes}` : "",
+      "",
+      "Obrigado pela preferência.",
     ]
       .filter(Boolean)
       .join("\n");
+
+  const buildReciboHTML = (e: Emprestimo): string => {
+    const taxaStr = `${e.taxa.toFixed(2).replace(".", ",")}% ${e.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}`;
+    const statusColor = e.status === "quitado" ? "#10B981" : "#F59E0B";
+    return `
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Recibo CredFácil</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
+  .brand { text-align: center; margin-bottom: 4px; }
+  .brand h1 { color: #10B981; margin: 0; font-size: 28px; letter-spacing: -0.5px; }
+  .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 0 0 18px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 14px 0; }
+  .grid div { font-size: 14px; }
+  .grid b { color: #0f172a; }
+  .grid .v { color: #475569; }
+  .total { background: #FFFBEB; border: 1px solid ${statusColor}; border-radius: 10px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .total .lbl { color: #78350f; font-weight: 600; }
+  .total .val { color: ${statusColor}; font-size: 22px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; background: ${statusColor}22; color: ${statusColor}; }
+  .breakdown { background: #F8FAFC; border-radius: 10px; padding: 14px 18px; margin: 8px 0 22px; font-size: 13px; }
+  .breakdown div { display: flex; justify-content: space-between; padding: 4px 0; }
+  .breakdown b { color: #0f172a; }
+  .breakdown span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #334155; }
+  .thanks { margin-top: 28px; color: #475569; text-align: center; font-style: italic; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <h1>CredFácil</h1>
+    <p>Recibo de Empréstimo · <span class="badge">${e.status.toUpperCase()}</span></p>
+  </div>
+
+  <div class="grid">
+    <div><b>Cliente</b><br/><span class="v">${e.client_name || "—"}</span></div>
+    <div><b>Data do empréstimo</b><br/><span class="v">${isoToBrDate(e.data_emprestimo)}</span></div>
+    <div><b>Vencimento</b><br/><span class="v">${isoToBrDate(e.data_vencimento)} (${e.prazo_dias} dias)</span></div>
+    <div><b>Taxa</b><br/><span class="v">${taxaStr}</span></div>
+    <div><b>Tipo de juros</b><br/><span class="v">${e.tipo_juros === "simples" ? "Simples" : "Composto"}</span></div>
+    ${e.data_quitacao ? `<div><b>Quitado em</b><br/><span class="v">${isoToBrDate(e.data_quitacao)}</span></div>` : ""}
+  </div>
+
+  <div class="total">
+    <span class="lbl">Valor total a receber</span>
+    <span class="val">${formatBRL(e.valor_total)}</span>
+  </div>
+
+  <div class="breakdown">
+    <div><b>Valor principal</b><span>${formatBRL(e.valor_principal)}</span></div>
+    <div><b>Juros</b><span>${formatBRL(e.juros_total)}</span></div>
+    ${e.despesa ? `<div><b>Despesa</b><span>${formatBRL(e.despesa)}</span></div>` : ""}
+    ${e.juros_pago ? `<div><b>Juros já recebidos</b><span>${formatBRL(e.juros_pago)}</span></div>` : ""}
+  </div>
+
+  ${e.observacoes ? `<p style="font-size:13px;color:#475569;"><b>Observações:</b> ${e.observacoes}</p>` : ""}
+
+  <p class="thanks">Obrigado pela preferência.</p>
+</body>
+</html>`;
+  };
 
   const onShare = async () => {
     if (!emp) return;
@@ -75,6 +158,46 @@ export default function EmprestimoDetalhe() {
       await Share.share({ message: buildRecibo(emp) });
     } catch (e) {
       console.warn(e);
+    }
+  };
+
+  const onShareWhatsApp = async () => {
+    if (!emp) return;
+    const text = buildRecibo(emp);
+    const tel = (cliente?.telefone || "").replace(/\D/g, "");
+    const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
+    const msg = encodeURIComponent(text);
+    const url = full ? `https://wa.me/${full}?text=${msg}` : `https://wa.me/?text=${msg}`;
+    try {
+      const ok = await Linking.canOpenURL(url);
+      if (!ok) throw new Error("WhatsApp não instalado");
+      await Linking.openURL(url);
+    } catch (e: any) {
+      try {
+        await Share.share({ message: text });
+      } catch {
+        Alert.alert("Erro", e?.message ?? "Não foi possível abrir o WhatsApp.");
+      }
+    }
+  };
+
+  const onGeneratePDF = async () => {
+    if (!emp) return;
+    try {
+      const { uri } = await Print.printToFileAsync({ html: buildReciboHTML(emp) });
+      if (Platform.OS === "web") return;
+      const can = await Sharing.isAvailableAsync();
+      if (can) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          dialogTitle: "Compartilhar Recibo",
+          UTI: "com.adobe.pdf",
+        });
+      } else {
+        Alert.alert("PDF salvo", uri);
+      }
+    } catch (e: any) {
+      Alert.alert("Erro ao gerar PDF", e?.message ?? "Falha");
     }
   };
 
@@ -398,6 +521,26 @@ export default function EmprestimoDetalhe() {
               </View>
             );
           })()}
+        </View>
+
+        {/* Botões de compartilhar (WhatsApp + PDF) */}
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.whatsBtn]}
+            onPress={onShareWhatsApp}
+            testID="btn-whatsapp-emp"
+          >
+            <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
+            <Text style={styles.whatsText}>WhatsApp</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.pdfBtn]}
+            onPress={onGeneratePDF}
+            testID="btn-pdf-emp"
+          >
+            <Ionicons name="document-text-outline" size={18} color={colors.textPrimary} />
+            <Text style={styles.pdfText}>Gerar PDF</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.card}>
@@ -860,4 +1003,26 @@ const styles = StyleSheet.create({
     marginBottom: space.md,
   },
   recJurosText: { color: colors.warning, fontSize: 14, fontWeight: "700" },
+  actionsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: space.md,
+  },
+  actionBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    borderRadius: radius.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  whatsBtn: { backgroundColor: "#25D366" },
+  whatsText: { color: "#0a0a0a", fontWeight: "700", fontSize: 14 },
+  pdfBtn: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  pdfText: { color: colors.textPrimary, fontWeight: "700", fontSize: 14 },
 });

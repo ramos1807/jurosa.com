@@ -253,13 +253,18 @@ export default function OperacaoDetalhe() {
           : ch.valor * (Math.pow(1 + i, diasReais) - 1);
       }
       jurosAntecipado = Math.round(jurosAntecipado * 100) / 100;
-      const liquidoAntecipado = Math.round((ch.valor - jurosAntecipado) * 100) / 100;
+      const jurosPago = ch.juros_pago || 0;
+      const jurosAntecipadoRestante = Math.max(0, Math.round((jurosAntecipado - jurosPago) * 100) / 100);
       const liquidoOriginal = ch.liquido || 0;
-      const economia = Math.round((liquidoAntecipado - liquidoOriginal) * 100) / 100;
+      const economia = Math.round((ch.valor - jurosAntecipadoRestante - liquidoOriginal) * 100) / 100;
+
+      const blocoAntecipado = jurosPago > 0
+        ? `⚡ Antecipado HOJE (${diasReais}d usados):\n  Juros proporcional: ${formatBRL(jurosAntecipado)}\n  Já pago em juros: ${formatBRL(jurosPago)}\n  Juros a pagar agora: ${formatBRL(jurosAntecipadoRestante)}\n  Cliente paga total: ${formatBRL(ch.valor)}\n  Economia pro cliente: ${formatBRL(economia)}`
+        : `⚡ Antecipado HOJE (${diasReais}d usados):\n  Cliente paga: ${formatBRL(ch.valor)}\n  Juros proporcional: ${formatBRL(jurosAntecipadoRestante)}\n  Economia pro cliente: ${formatBRL(economia)}`;
 
       Alert.alert(
         "Como receber este cheque?",
-        `📅 Na data do vencimento (${ch.dias || 0}d):\n  Cliente paga: ${formatBRL(ch.valor)}\n  Juros: ${formatBRL(ch.juros || 0)}\n\n⚡ Antecipado HOJE (${diasReais}d usados):\n  Cliente paga: ${formatBRL(ch.valor)}\n  Juros proporcional: ${formatBRL(jurosAntecipado)}\n  Economia pro cliente: ${formatBRL(economia)}`,
+        `📅 Na data do vencimento (${ch.dias || 0}d):\n  Cliente paga: ${formatBRL(ch.valor)}\n  Juros: ${formatBRL(ch.juros || 0)}\n\n${blocoAntecipado}`,
         [
           { text: "Cancelar", style: "cancel" },
           {
@@ -487,6 +492,30 @@ export default function OperacaoDetalhe() {
                   Venc {isoToBrDate(c.vencimento)} · {c.dias ?? 0} dias
                   {c.recebido && c.data_recebimento ? ` · Em ${isoToBrDate(c.data_recebimento)}` : ""}
                 </Text>
+                {!c.recebido && (() => {
+                  // Mora pendente do cheque: total devido (juros + mora) − já pago, capped em mora.
+                  const venc = new Date(`${c.vencimento}T00:00:00`);
+                  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+                  const diasAtraso = Math.max(0, Math.round((hoje.getTime() - venc.getTime()) / 86400000));
+                  if (diasAtraso <= 0) return null;
+                  const i = (op.taxa || 0) / 100;
+                  const mora = op.periodo_taxa === "mensal"
+                    ? (c.valor || 0) * i * (diasAtraso / 30)
+                    : (c.valor || 0) * i * diasAtraso;
+                  const jurosPeriodo = c.juros || 0;
+                  const pago = c.juros_pago || 0;
+                  const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
+                  const moraPendente = Math.min(restanteTotal, mora);
+                  if (moraPendente <= 0.01) return null;
+                  const diasMoraPendente = mora > 0 ? Math.round((moraPendente / mora) * diasAtraso) : diasAtraso;
+                  return (
+                    <View style={{ marginTop: 6, padding: 6, borderRadius: 6, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+                      <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
+                        ⚠️ {diasMoraPendente} dia(s) de mora pendente · {formatBRL(moraPendente)}
+                      </Text>
+                    </View>
+                  );
+                })()}
                 <View style={styles.chequeValues}>
                   <Text style={styles.chequeValor}>{formatBRL(c.valor)}</Text>
                   <Text style={styles.chequeJuros}>− {formatBRL(c.juros || 0)}</Text>

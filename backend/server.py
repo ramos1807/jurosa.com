@@ -519,8 +519,11 @@ async def receber_cheque(op_id: str, idx: int):
 @protected_router.post("/operations/{op_id}/cheques/{idx}/quitar-antecipado", response_model=Operacao)
 async def quitar_cheque_antecipado(op_id: str, idx: int):
     """Quita o cheque ANTES do vencimento cobrando juros somente pelos dias reais.
-    Substitui o juros total do cheque pelo valor proporcional, marca como recebido,
-    e atualiza o líquido + totais da operação."""
+
+    Se o cliente já pagou juros parcial (juros_pago > 0), o juros final
+    do cheque vira `novo_juros - juros_pago` (cap em 0). O juros_pago é
+    "consumido" pra evitar cobrança em dobro no fluxo de caixa.
+    """
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Operação não encontrada")
@@ -538,16 +541,24 @@ async def quitar_cheque_antecipado(op_id: str, idx: int):
     taxa = float(row.get("taxa", 0))
     tipo = row.get("tipo_juros", "simples")
     periodo = row.get("periodo_taxa", "mensal")
-    novo_juros = calcular_juros(valor, dias_reais, taxa, tipo, periodo)
-    desconto = round(float(cheques[idx].get("juros", 0)) - novo_juros, 2)
+    juros_proporcional = round(calcular_juros(valor, dias_reais, taxa, tipo, periodo), 2)
 
-    cheques[idx]["juros"] = round(novo_juros, 2)
-    cheques[idx]["liquido"] = round(valor - novo_juros, 2)
+    juros_pago_atual = round(float(cheques[idx].get("juros_pago", 0) or 0), 2)
+    # Juros final (a entrar no caixa nesse momento) = proporcional - já recebido
+    juros_a_cobrar_agora = round(max(0.0, juros_proporcional - juros_pago_atual), 2)
+
+    desconto = round(float(cheques[idx].get("juros", 0)) - juros_proporcional, 2)
+
+    cheques[idx]["juros"] = juros_a_cobrar_agora
+    cheques[idx]["liquido"] = round(valor - juros_a_cobrar_agora, 2)
     cheques[idx]["dias"] = dias_reais
     cheques[idx]["recebido"] = True
     cheques[idx]["data_recebimento"] = today.isoformat()
     cheques[idx]["quitado_antecipado"] = True
     cheques[idx]["desconto_antecipacao"] = desconto
+    # Salva o juros total da quitação pra histórico/rollback
+    cheques[idx]["juros_total_quitacao"] = juros_proporcional
+    cheques[idx]["juros_pago_no_momento_quitacao"] = juros_pago_atual
 
     # Recalcula totais da operação
     total_bruto = sum(c.get("valor", 0) for c in cheques)
@@ -624,9 +635,14 @@ async def devolver_cheque(op_id: str, idx: int):
 
 @protected_router.delete("/operations/{op_id}/cheques/{idx}/pagamentos/{pidx}", response_model=Operacao)
 async def del_pagamento_cheque(op_id: str, idx: int, pidx: int):
-    """Apaga um recebimento de juros do cheque e RESTAURA o estado anterior
-    (vencimento, data_juros_inicio, juros, liquido) para o snapshot salvo no pagamento.
-    Estorna `juros_pago` pelo valor removido.
+    """Apaga um recebimento parcial de juros do cheque.
+
+    Como o `receber_juros_cheque` não mexe mais em vencimento/datas/juros/líquido
+    (apenas acumula `juros_pago`), o rollback é simples: estorna `juros_pago`
+    pelo valor do pagamento e remove a entrada do histórico.
+
+    Para pagamentos LEGADOS (que mudavam vencimento), restaura o vencimento
+    anterior se houver snapshot.
     """
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
@@ -641,44 +657,40 @@ async def del_pagamento_cheque(op_id: str, idx: int, pidx: int):
 
     pag = pgs[pidx]
     valor_removido = float(pag.get("valor", 0) or 0)
+    is_legado = bool(pag.get("vencimento_anterior"))
     pgs.pop(pidx)
-
-    # Restaura o vencimento se temos o snapshot anterior
-    venc_anterior = pag.get("vencimento_anterior")
-    if venc_anterior:
-        ch["vencimento"] = venc_anterior
-
-    # Restaura data_juros_inicio: se ainda tem pagamentos, usa o último; senão volta pra data_operacao
-    if pgs:
-        last_pag = pgs[-1]
-        # Recalcula data_juros_inicio baseado no último pagamento (today - leftover do último)
-        # Como não temos snapshot disso, usa data do último pagamento
-        ch["data_juros_inicio"] = last_pag.get("data") or row.get("data_operacao")
-    else:
-        ch["data_juros_inicio"] = row.get("data_operacao")
 
     # Estorna juros_pago
     ch["juros_pago"] = max(0.0, round(float(ch.get("juros_pago", 0) or 0) - valor_removido, 2))
 
-    # Recalcula juros e liquido com base no novo vencimento e data_juros_inicio
-    try:
-        venc_d = _parse_date(ch.get("vencimento"))
-        start_d = _parse_date(ch.get("data_juros_inicio") or row.get("data_operacao"))
-        remaining = max(0, (venc_d - start_d).days)
-        ch["dias"] = remaining
-        ch["juros"] = round(
-            calcular_juros(
-                float(ch.get("valor", 0) or 0),
-                remaining,
-                float(row.get("taxa", 0) or 0),
-                row.get("tipo_juros", "simples"),
-                row.get("periodo_taxa", "mensal"),
-            ),
-            2,
-        )
-        ch["liquido"] = round(float(ch.get("valor", 0) or 0) - ch["juros"], 2)
-    except Exception:
-        pass
+    # Rollback compat: se for pagamento LEGADO (que mexia em vencimento), restaura snapshot
+    if is_legado:
+        venc_anterior = pag.get("vencimento_anterior")
+        if venc_anterior:
+            ch["vencimento"] = venc_anterior
+        if pgs:
+            last_pag = pgs[-1]
+            ch["data_juros_inicio"] = last_pag.get("data") or row.get("data_operacao")
+        else:
+            ch["data_juros_inicio"] = row.get("data_operacao")
+        try:
+            venc_d = _parse_date(ch.get("vencimento"))
+            start_d = _parse_date(ch.get("data_juros_inicio") or row.get("data_operacao"))
+            remaining = max(0, (venc_d - start_d).days)
+            ch["dias"] = remaining
+            ch["juros"] = round(
+                calcular_juros(
+                    float(ch.get("valor", 0) or 0),
+                    remaining,
+                    float(row.get("taxa", 0) or 0),
+                    row.get("tipo_juros", "simples"),
+                    row.get("periodo_taxa", "mensal"),
+                ),
+                2,
+            )
+            ch["liquido"] = round(float(ch.get("valor", 0) or 0) - ch["juros"], 2)
+        except Exception:
+            pass
 
     ch["juros_pagamentos"] = pgs
     cheques[idx] = ch
@@ -704,11 +716,12 @@ async def del_pagamento_cheque(op_id: str, idx: int, pidx: int):
 
 @protected_router.post("/operations/{op_id}/cheques/{idx}/receber-juros", response_model=Operacao)
 async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = None):
-    """Recebe juros do cheque usando lógica de "DIAS COBERTOS".
+    """Recebe juros parcial do cheque SEM mexer no vencimento/datas (igual empréstimo).
 
-    O valor pago é convertido em "dias de juros" (valor / juros_por_dia) e
-    `data_juros_inicio` avança proporcionalmente. O `juros` (a receber) e
-    `liquido` do cheque são recalculados com base no novo período.
+    Apenas acumula `juros_pago`. O frontend deduz esse valor do total devido
+    (juros contratado + mora acumulada). O vencimento original e o face permanecem
+    intactos — se a dívida estava vencida, continua vencida; o cliente paga parte
+    dos juros mas a dívida principal continua devida no mesmo prazo.
     """
     row = await db.operations.find_one({"id": op_id}, {"_id": 0})
     if not row:
@@ -732,68 +745,32 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
     tipo_juros = row.get("tipo_juros", "simples")
     periodo_taxa = row.get("periodo_taxa", "mensal")
 
-    juros_devido = round(
+    # Juros devido até hoje (informativo, para metadata)
+    juros_devido_total = round(
         calcular_juros(valor_face, dias_usados, taxa, tipo_juros, periodo_taxa), 2
     )
-    valor_recebido = round(float(valor), 2) if valor is not None else juros_devido
+    valor_recebido = round(float(valor), 2) if valor is not None else juros_devido_total
     if valor_recebido <= 0:
         raise HTTPException(400, "Valor recebido precisa ser maior que zero")
 
-    # Juros por dia (sempre referência de 30 dias para taxa mensal)
-    ref_period_dias = 30 if periodo_taxa == "mensal" else 1
-    juros_ref = calcular_juros(valor_face, ref_period_dias, taxa, tipo_juros, periodo_taxa)
-    juros_por_dia = juros_ref / max(ref_period_dias, 1) if juros_ref > 0 else 0
-    if juros_por_dia <= 0:
-        juros_por_dia = juros_devido / max(dias_usados, 1) if dias_usados > 0 else 0
-
-    # === DIAS COBERTOS (proporcional) ===
-    dias_cobertos = (valor_recebido / juros_por_dia) if juros_por_dia > 0 else dias_usados
-    leftover_dias = round(dias_usados - dias_cobertos)
-    new_start = today - timedelta(days=leftover_dias)
-    venc_atual = _parse_date(ch.get("vencimento"))
-    dias_extender = int(round(dias_cobertos))
-    nova_venc = venc_atual + timedelta(days=dias_extender)
-
-    # Recalcula período remanescente (do novo start até o novo vencimento)
-    remaining = max(0, (nova_venc - new_start).days)
-    novo_juros_aberto = calcular_juros(valor_face, remaining, taxa, tipo_juros, periodo_taxa)
-
+    # ÚNICO update: incrementa juros_pago. NÃO mexe em vencimento, data_juros_inicio, juros, liquido.
     ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + valor_recebido, 2)
-    ch["data_juros_inicio"] = new_start.isoformat()
-    ch["vencimento"] = nova_venc.isoformat()
-    ch["dias"] = remaining
-    ch["juros"] = round(novo_juros_aberto, 2)
-    ch["liquido"] = round(valor_face - novo_juros_aberto, 2)
-    # Guarda metadata pra possível desfazer/auditoria
     existing_pgs = list(ch.get("juros_pagamentos") or [])
     existing_pgs.append({
         "valor": valor_recebido,
         "data": today.isoformat(),
         "dias_usados": dias_usados,
-        "dias_cobertos": round(dias_cobertos, 2),
-        "leftover_dias": leftover_dias,
-        "vencimento_anterior": venc_atual.isoformat(),
-        "vencimento_novo": nova_venc.isoformat(),
-        "dias_extendidos": dias_extender,
+        "juros_devido_no_momento": juros_devido_total,
+        "tipo": "parcial",
     })
     ch["juros_pagamentos"] = existing_pgs
     cheques[idx] = ch
 
-    # Recalcula totais da operação
-    total_bruto = sum(c.get("valor", 0) for c in cheques)
-    total_juros = sum(c.get("juros", 0) for c in cheques)
-    total_liquido = round(total_bruto - total_juros, 2)
     await db.operations.update_one(
         {"id": op_id},
-        {"$set": {
-            "cheques": cheques,
-            "total_juros": round(total_juros, 2),
-            "total_liquido": total_liquido,
-        }},
+        {"$set": {"cheques": cheques}},
     )
     row["cheques"] = cheques
-    row["total_juros"] = round(total_juros, 2)
-    row["total_liquido"] = total_liquido
     return Operacao(**row)
 
 
@@ -1196,7 +1173,6 @@ async def receber_juros_emprestimo(
     # Mantém datas inalteradas
     nova_data_emprestimo = row.get("data_emprestimo")
     nova_data_vencimento = row.get("data_vencimento")
-    novo_juros_total = row.get("juros_total")
     novo_prazo = int(row.get("prazo_dias", 30) or 30)
 
     novo_juros = calcular_juros(
