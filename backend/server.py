@@ -1260,12 +1260,15 @@ async def prorrogar_emprestimo(eid: str, dias: int = 30, pagar_agora: bool = Tru
     novo_venc = venc_anterior + timedelta(days=dias)
     today = datetime.now(timezone.utc).date()
 
+    # Modelo correto:
+    # - SEMPRE acumula juros do novo período em juros_pendente (cliente deve no novo venc)
+    # - Se "pagar_agora": cliente paga o juros equivalente (que cobre o juros anterior vencido),
+    #   então juros_pago também é incrementado. Net: divida total no novo venc continua = principal + juros
+    # - Se "pagar_no_final": juros_pendente acumula sem pagamento — cliente paga TUDO no final
+    novo_juros_pago = float(row.get("juros_pago", 0) or 0)
+    novo_juros_pendente = round(float(row.get("juros_pendente", 0) or 0) + juros, 2)
     if pagar_agora:
-        novo_juros_pago = round(float(row.get("juros_pago", 0) or 0) + juros, 2)
-        novo_juros_pendente = float(row.get("juros_pendente", 0) or 0)
-    else:
-        novo_juros_pago = float(row.get("juros_pago", 0) or 0)
-        novo_juros_pendente = round(float(row.get("juros_pendente", 0) or 0) + juros, 2)
+        novo_juros_pago = round(novo_juros_pago + juros, 2)
 
     juros_pagamentos = list(row.get("juros_pagamentos") or [])
     juros_pagamentos.append({

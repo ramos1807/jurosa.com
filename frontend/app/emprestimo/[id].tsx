@@ -422,8 +422,10 @@ export default function EmprestimoDetalhe() {
       }
     }
     juros_atraso = Math.round(juros_atraso * 100) / 100;
-    // juros_hoje = juros do período + mora de atraso − juros_pago (pagamento parcial reduz o saldo)
-    const juros_hoje_raw = emp.juros_total + juros_atraso - (emp.juros_pago || 0);
+    // Valor a receber = principal + juros_original + juros_pendente + mora − juros_pago
+    const jurosPendente = emp.juros_pendente || 0;
+    const jurosPago = emp.juros_pago || 0;
+    const juros_hoje_raw = emp.juros_total + jurosPendente + juros_atraso - jurosPago;
     const juros_hoje = Math.round(Math.max(0, juros_hoje_raw) * 100) / 100;
     const valor_com_juros = Math.round((emp.valor_principal + juros_hoje) * 100) / 100;
     return { juros_atraso, juros_hoje, valor_com_juros, dias_atraso };
