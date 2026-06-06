@@ -968,7 +968,11 @@ async def quitar_emprestimo(eid: str):
 
     # Total devido pelo cliente = principal + juros original + juros_pendente + mora
     total_devido = round(principal + juros_original + juros_pendente + mora, 2)
-    # O que ele ainda precisa pagar agora = total devido − o que já foi pago em juros
+    # Total de juros (sem principal) que vira receita ao quitar
+    total_juros_finais = round(juros_original + juros_pendente + mora, 2)
+    # Delta novo recebido em juros agora = total juros − o que já foi pago em juros
+    delta_juros_agora = round(max(0.0, total_juros_finais - juros_pago), 2)
+    # Saldo total a pagar (principal + juros restante) — só pra exibir no recibo
     saldo_a_pagar_agora = round(max(0.0, total_devido - juros_pago), 2)
 
     # Atualiza valor_total/juros_total pra refletir o número real cobrado
@@ -978,7 +982,8 @@ async def quitar_emprestimo(eid: str):
     juros_pagamentos = list(row.get("juros_pagamentos") or [])
     juros_pagamentos.append({
         # Só o delta efetivamente entrando no caixa agora (não duplica)
-        "valor": saldo_a_pagar_agora,
+        "valor": delta_juros_agora,
+        "saldo_total_pago": saldo_a_pagar_agora,
         "data": today.isoformat(),
         "tipo": "quitacao",
         "principal": principal,
@@ -999,8 +1004,8 @@ async def quitar_emprestimo(eid: str):
         "data_quitacao": today.isoformat(),
         "juros_total": novo_juros_total,
         "valor_total": valor_total_final,
-        # juros_pago final = total devido em juros (tudo virou receita)
-        "juros_pago": round(juros_pago + saldo_a_pagar_agora, 2),
+        # juros_pago final = total dos JUROS recebidos (NÃO inclui principal)
+        "juros_pago": total_juros_finais,
         "juros_pendente": 0.0,  # consumido na quitação
         "juros_pagamentos": juros_pagamentos,
         "dias_quitacao": dias_atraso,
@@ -1715,13 +1720,23 @@ async def reabrir_emprestimo(eid: str):
     valor_estorno = 0.0
     juros_total_restaurar = None
     valor_total_restaurar = None
+    juros_pago_restaurar = None
+    juros_pendente_restaurar = None
+    data_vencimento_restaurar = None
     if pgs and pgs[-1].get("tipo") == "quitacao":
         ultimo = pgs[-1]
         valor_estorno = float(ultimo.get("valor", 0) or 0)
         juros_total_restaurar = ultimo.get("juros_total_anterior")
         valor_total_restaurar = ultimo.get("valor_total_anterior")
+        juros_pago_restaurar = ultimo.get("juros_pago_anterior")
+        juros_pendente_restaurar = ultimo.get("juros_pendente_anterior")
+        data_vencimento_restaurar = ultimo.get("data_vencimento_anterior")
         pgs.pop()
-    novo_juros_pago = max(0.0, round(juros_pago_atual - valor_estorno, 2))
+    # Se temos snapshot do juros_pago anterior, usa; senão estorna do atual
+    if juros_pago_restaurar is not None:
+        novo_juros_pago = round(float(juros_pago_restaurar), 2)
+    else:
+        novo_juros_pago = max(0.0, round(juros_pago_atual - valor_estorno, 2))
 
     # Se temos snapshot, usa. Senão, recalcula juros_total para o prazo padrão.
     if juros_total_restaurar is None:
@@ -1746,7 +1761,10 @@ async def reabrir_emprestimo(eid: str):
         "juros_pago": novo_juros_pago,
         "juros_total": round(float(juros_total_restaurar), 2),
         "valor_total": round(float(valor_total_restaurar), 2),
+        "juros_pendente": round(float(juros_pendente_restaurar or 0), 2),
     }
+    if data_vencimento_restaurar:
+        updates["data_vencimento"] = data_vencimento_restaurar
     res = await db.emprestimos.update_one({"id": eid}, {"$set": updates})
     if res.matched_count == 0:
         raise HTTPException(404, "Empréstimo não encontrado")
