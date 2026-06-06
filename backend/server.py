@@ -2034,18 +2034,15 @@ async def dashboard():
         for e in emps if e.get("status") == "aberto"
     )
     emp_aberto_juros_pago_bruto = sum(e.get("juros_pago", 0) or 0 for e in emps if e.get("status") == "aberto")
-    cheques_aberto_juros_pago_bruto = sum(
-        ch.get("juros_pago", 0) or 0
-        for o in ops for ch in o.get("cheques", [])
-        if not ch.get("recebido")
-    )
+    # NO modelo novo de cheque: juros_pago é receita SEPARADA (entrou no caixa via rolagem "pagar agora")
+    # — NÃO desconta do face. Cliente ainda deve o face inteiro + juros_pendente.
+    # Por isso NÃO subtrai cheques_aberto_juros_pago do "a receber bruto" — só do empréstimo.
     valor_a_receber_bruto = round(
         cheques_aberto_face
         + cheques_juros_pendente
         + emp_aberto_valor_total
         + juros_atraso_total
-        - emp_aberto_juros_pago_bruto
-        - cheques_aberto_juros_pago_bruto,
+        - emp_aberto_juros_pago_bruto,
         2,
     )
     if valor_a_receber_bruto < 0:
