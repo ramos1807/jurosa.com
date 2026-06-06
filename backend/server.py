@@ -1647,45 +1647,41 @@ async def juros_por_mes():
                 "detalhe": f"Empréstimo · {p.get('dias_usados', 0)}d" + (" · quitação" if p.get("tipo") == "quitacao" else ""),
             })
 
-    # Cheques: usamos juros_pago e a melhor data disponível
+    # Cheques: agrupa cada origem de juros separadamente
     for o in ops:
         cliente = o.get("client_name") or "Sem cliente"
         for ch in o.get("cheques", []):
             juros_pago = ch.get("juros_pago", 0) or 0
-            if juros_pago <= 0:
-                # Cheque recebido sem juros parcial: usa o juros embutido (face - liquido)
-                if ch.get("recebido"):
-                    juros_total_ch = ch.get("juros", 0) or 0
-                    if juros_total_ch <= 0:
-                        continue
-                    data = ch.get("data_recebimento") or o.get("data_operacao") or ""
-                    if len(data) < 7:
-                        continue
-                    mes = data[:7]
-                    grupos[mes]["juros"] += juros_total_ch
-                    grupos[mes]["qtd"] += 1
-                    grupos[mes]["items"].append({
+            # 1) Juros pago via rolagem/parcial — sempre registra se > 0
+            if juros_pago > 0:
+                data_jp = ch.get("data_juros_inicio") or ch.get("data_recebimento") or o.get("data_operacao") or ""
+                if len(data_jp) >= 7:
+                    mes_jp = data_jp[:7]
+                    grupos[mes_jp]["juros"] += juros_pago
+                    grupos[mes_jp]["qtd"] += 1
+                    grupos[mes_jp]["items"].append({
                         "tipo": "cheque",
                         "cliente": cliente,
-                        "valor": round(juros_total_ch, 2),
-                        "data": data,
-                        "detalhe": f"Cheque {ch.get('numero') or ''}".strip() + (" · antecipado" if ch.get("quitado_antecipado") else ""),
+                        "valor": round(juros_pago, 2),
+                        "data": data_jp,
+                        "detalhe": f"Cheque {ch.get('numero') or ''} · juros parcial/rolagem".strip(),
                     })
-                continue
-            # Tem juros pago parcialmente: atribui ao mês do data_juros_inicio (último recebimento) ou data_recebimento
-            data = ch.get("data_juros_inicio") or ch.get("data_recebimento") or o.get("data_operacao") or ""
-            if len(data) < 7:
-                continue
-            mes = data[:7]
-            grupos[mes]["juros"] += juros_pago
-            grupos[mes]["qtd"] += 1
-            grupos[mes]["items"].append({
-                "tipo": "cheque",
-                "cliente": cliente,
-                "valor": round(juros_pago, 2),
-                "data": data,
-                "detalhe": f"Cheque {ch.get('numero') or ''} · juros parcial".strip(),
-            })
+            # 2) Juros embutido (c.juros) — só conta se cheque foi recebido (virou receita)
+            if ch.get("recebido"):
+                juros_embutido = ch.get("juros", 0) or 0
+                if juros_embutido > 0:
+                    data_rec = ch.get("data_recebimento") or o.get("data_operacao") or ""
+                    if len(data_rec) >= 7:
+                        mes_rec = data_rec[:7]
+                        grupos[mes_rec]["juros"] += juros_embutido
+                        grupos[mes_rec]["qtd"] += 1
+                        grupos[mes_rec]["items"].append({
+                            "tipo": "cheque",
+                            "cliente": cliente,
+                            "valor": round(juros_embutido, 2),
+                            "data": data_rec,
+                            "detalhe": f"Cheque {ch.get('numero') or ''}".strip() + (" · antecipado" if ch.get("quitado_antecipado") else ""),
+                        })
 
     # Ordena mês desc e items dentro do mês desc por data
     meses_ord = sorted(grupos.keys(), reverse=True)
