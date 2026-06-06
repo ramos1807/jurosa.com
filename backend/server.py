@@ -2241,13 +2241,22 @@ async def dashboard():
     # Empréstimos: juros_pago já está incluso em juros_pendente (rolagem agora incrementa ambos)
     # Cheques: juros_pago é receita SEPARADA (rolagem agora só incrementa juros_pago, não c.juros nem pendente)
     emp_aberto_juros_pendente = sum(e.get("juros_pendente", 0) or 0 for e in emps if e.get("status") == "aberto")
+    # Juros realizado de cheques recebidos: o c.juros original VIRA RECEITA quando cheque é recebido
+    cheques_juros_de_recebidos = sum(
+        (ch.get("juros", 0) or 0)
+        for o in ops for ch in o.get("cheques", [])
+        if ch.get("recebido")
+    )
     juros_total_consolidado = round(
         op_total_juros + cheques_juros_pendente + cheques_juros_pago
         + emp_juros + emp_aberto_juros_pendente
         + juros_atraso_total,
         2,
     )
-    juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago, 2)
+    # Recebido = juros que JÁ entrou no caixa
+    # - cheques: c.juros_pago (rolagens pagar agora) + c.juros (de cheques recebidos = lucro realizado)
+    # - empréstimos: juros_pago (rolagens pagar agora + quitações)
+    juros_recebido_consolidado = round(cheques_juros_pago + cheques_juros_de_recebidos + emp_juros_pago, 2)
     # "A receber" = total acumulado − já recebido (cheques NÃO subtrai juros_pago pq é receita separada)
     emp_aberto_juros_pago = sum(e.get("juros_pago", 0) or 0 for e in emps if e.get("status") == "aberto")
     emp_a_receber_juros = max(0.0, round(emp_aberto_juros + emp_aberto_juros_pendente + emp_juros_atraso - emp_aberto_juros_pago, 2))
