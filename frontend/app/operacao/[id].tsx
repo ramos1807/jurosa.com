@@ -381,31 +381,16 @@ export default function OperacaoDetalhe() {
   const recebidos = op.cheques.filter((c) => c.recebido).length;
   const emAberto = totalCheques - recebidos;
   const isOpen = emAberto > 0;
-  // Total a receber = soma do face dos cheques EM ABERTO + mora pendente acumulada
-  const hojeMs = (() => { const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); })();
-  const ratePerc = (op.taxa || 0) / 100;
+  // Total a receber = soma do face dos cheques EM ABERTO + juros_pendente (rolagem "pagar no final")
+  // OBS: juros_pago NÃO desconta do face — é receita separada (já entrou no caixa via rolagem "pagar agora")
   let totalAReceber = 0;
-  let moraTotalPendente = 0;
+  let jurosPendenteTotal = 0;
   op.cheques.forEach((c) => {
     if (c.recebido) return;
     totalAReceber += c.valor || 0;
-    const venc = new Date(`${c.vencimento}T00:00:00`).getTime();
-    const diasAtraso = Math.max(0, Math.round((hojeMs - venc) / 86400000));
-    if (diasAtraso > 0) {
-      const mora = op.periodo_taxa === "mensal"
-        ? (c.valor || 0) * ratePerc * (diasAtraso / 30)
-        : (c.valor || 0) * ratePerc * diasAtraso;
-      const jurosPeriodo = c.juros || 0;
-      const pago = c.juros_pago || 0;
-      const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
-      moraTotalPendente += Math.min(restanteTotal, mora);
-    }
+    jurosPendenteTotal += c.juros_pendente || 0;
   });
-  // Subtrai juros pagos parciais dos cheques abertos do total a receber
-  const jurosPagosAbertos = op.cheques.reduce((s, c) => s + (c.recebido ? 0 : (c.juros_pago || 0)), 0);
-  totalAReceber = Math.max(0, totalAReceber - jurosPagosAbertos);
-  totalAReceber = Math.round(totalAReceber * 100) / 100;
-  moraTotalPendente = Math.round(moraTotalPendente * 100) / 100;
+  totalAReceber = Math.round((totalAReceber + jurosPendenteTotal) * 100) / 100;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -460,10 +445,10 @@ export default function OperacaoDetalhe() {
               <Text style={styles.heroSmall}>{formatBRL(op.total_liquido)}</Text>
             </View>
           </View>
-          {isOpen && moraTotalPendente > 0.01 && (
-            <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
-              <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
-                ⚠️ Mora pendente acumulada: {formatBRL(moraTotalPendente)}
+          {isOpen && jurosPendenteTotal > 0.01 && (
+            <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(245,158,11,0.10)", borderColor: "rgba(245,158,11,0.30)", borderWidth: 1 }}>
+              <Text style={{ color: colors.warning, fontSize: 11, fontWeight: "700" }}>
+                ⏳ Juros pendente (rolagens a pagar no final): {formatBRL(jurosPendenteTotal)}
               </Text>
             </View>
           )}
