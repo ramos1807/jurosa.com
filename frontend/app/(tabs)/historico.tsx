@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -46,6 +47,17 @@ export default function Historico() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const itemsFiltrados = useMemo(() => {
+    if (!data?.items) return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return data.items;
+    return data.items.filter((it) =>
+      (it.client_name || "").toLowerCase().includes(q) ||
+      (it.observacao || "").toLowerCase().includes(q),
+    );
+  }, [data, query]);
 
   const load = useCallback(async () => {
     try {
@@ -88,11 +100,32 @@ export default function Historico() {
         </View>
       </View>
 
+      {/* Barra de busca */}
+      <View style={styles.searchBar}>
+        <Ionicons name="search" size={18} color={colors.textTertiary} />
+        <TextInput
+          style={styles.searchInput}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Pesquisar por cliente..."
+          placeholderTextColor={colors.textTertiary}
+          autoCorrect={false}
+          autoCapitalize="none"
+          returnKeyType="search"
+          testID="historico-search"
+        />
+        {query.length > 0 && (
+          <TouchableOpacity onPress={() => setQuery("")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+        )}
+      </View>
+
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
-          data={data?.items ?? []}
+          data={itemsFiltrados}
           keyExtractor={(it) => it.id}
           contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
           ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
@@ -198,6 +231,25 @@ const styles = StyleSheet.create({
   summaryDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: space.md, height: 30 },
   summaryLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
   summaryValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 16, fontWeight: "700", marginTop: 4 },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: space.lg,
+    marginBottom: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 14,
+    padding: 0,
+  },
   card: {
     backgroundColor: colors.surface,
     borderWidth: 1,
