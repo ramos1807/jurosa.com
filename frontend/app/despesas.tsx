@@ -1,9 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -127,6 +127,31 @@ export default function DespesasScreen() {
   const totalPagas = list.filter((m) => m.pago).reduce((s, m) => s + m.valor, 0);
   const totalAPagar = list.filter((m) => !m.pago).reduce((s, m) => s + m.valor, 0);
 
+  // Agrupa por mês (julho/2026, agosto/2026, ...). Não pagas vêm antes; dentro do mês, vencidas primeiro.
+  const sections = useMemo(() => {
+    const meses = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+    const grupos: Record<string, Mov[]> = {};
+    for (const m of list) {
+      const dataRef = m.vencimento || m.data;
+      const key = dataRef.slice(0, 7); // YYYY-MM
+      if (!grupos[key]) grupos[key] = [];
+      grupos[key].push(m);
+    }
+    const sortedKeys = Object.keys(grupos).sort().reverse(); // mais recente primeiro
+    return sortedKeys.map((k) => {
+      const [y, mo] = k.split("-");
+      const title = `${meses[parseInt(mo, 10) - 1]}/${y}`;
+      // ordena: não-pago vencido > não-pago > pago (mais recente primeiro)
+      const items = grupos[k].sort((a, b) => {
+        if (a.pago !== b.pago) return a.pago ? 1 : -1;
+        return (b.vencimento || b.data).localeCompare(a.vencimento || a.data);
+      });
+      const subtotal_pagar = items.filter((i) => !i.pago).reduce((s, i) => s + i.valor, 0);
+      const subtotal_pago = items.filter((i) => i.pago).reduce((s, i) => s + i.valor, 0);
+      return { title, data: items, subtotal_pagar, subtotal_pago };
+    });
+  }, [list]);
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.topBar}>
@@ -156,11 +181,12 @@ export default function DespesasScreen() {
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
-        <FlatList
-          data={list.sort((a, b) => (a.pago === b.pago ? 0 : a.pago ? 1 : -1))}
-          keyExtractor={(it) => it.id}
+        <SectionList
+          sections={sections as any}
+          keyExtractor={(it: any) => it.id}
           contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
           ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+          stickySectionHeadersEnabled={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />}
           ListEmptyComponent={
             <View style={styles.empty}>
@@ -169,18 +195,43 @@ export default function DespesasScreen() {
               <Text style={styles.emptyHint}>Toque em + para cadastrar</Text>
             </View>
           }
-          renderItem={({ item }) => {
+          renderSectionHeader={({ section }: any) => (
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{section.title}</Text>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                {section.subtotal_pagar > 0 && (
+                  <Text style={[styles.sectionSubtotal, { color: colors.warning }]}>
+                    A pagar: {formatBRL(section.subtotal_pagar)}
+                  </Text>
+                )}
+                {section.subtotal_pago > 0 && (
+                  <Text style={[styles.sectionSubtotal, { color: colors.primary }]}>
+                    Pagas: {formatBRL(section.subtotal_pago)}
+                  </Text>
+                )}
+              </View>
+            </View>
+          )}
+          renderItem={({ item }: any) => {
             const venc = item.vencimento || item.data;
             const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
             const vencD = new Date(`${venc}T00:00:00`);
             const dias = Math.round((vencD.getTime() - hoje.getTime()) / 86400000);
             const vencido = !item.pago && dias < 0;
             return (
-              <View style={[styles.card, item.pago && { opacity: 0.7 }]}>
+              <View style={[styles.card, item.pago && { opacity: 0.7, borderColor: "rgba(16,185,129,0.4)" }]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.cardDesc, item.pago && { textDecorationLine: "line-through" }]}>
-                    {item.descricao || "(sem descrição)"}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 2 }}>
+                    {item.pago && (
+                      <View style={styles.pagoBadge}>
+                        <Ionicons name="checkmark-circle" size={11} color={colors.primary} />
+                        <Text style={styles.pagoBadgeText}>PAGO</Text>
+                      </View>
+                    )}
+                    <Text style={[styles.cardDesc, item.pago && { textDecorationLine: "line-through" }]} numberOfLines={1}>
+                      {item.descricao || "(sem descrição)"}
+                    </Text>
+                  </View>
                   <Text style={styles.cardMeta}>
                     Venc {isoToBrDate(venc)}
                     {!item.pago && (
@@ -212,8 +263,9 @@ export default function DespesasScreen() {
                         {item.pago ? "Desfazer" : "Pago"}
                       </Text>
                     </TouchableOpacity>
-                    <TouchableOpacity onPress={() => remove(item)} style={styles.actionDelBtn}>
-                      <Ionicons name="trash-outline" size={14} color={colors.danger} />
+                    <TouchableOpacity onPress={() => remove(item)} style={styles.apagarBtn} testID={`apagar-${item.id}`}>
+                      <Ionicons name="trash" size={14} color="#fff" />
+                      <Text style={styles.apagarText}>Apagar</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -312,6 +364,27 @@ const styles = StyleSheet.create({
   actionBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
   actionText: { fontSize: 11, fontWeight: "700" },
   actionDelBtn: { width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, borderColor: colors.border, borderWidth: 1 },
+  apagarBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.danger },
+  apagarText: { color: "#fff", fontSize: 11, fontWeight: "700" },
+  pagoBadge: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, backgroundColor: "rgba(16,185,129,0.15)" },
+  pagoBadgeText: { color: colors.primary, fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    marginTop: space.md,
+    marginBottom: space.xs,
+  },
+  sectionTitle: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    textTransform: "capitalize",
+  },
+  sectionSubtotal: { fontSize: 11, fontFamily: "monospace", fontWeight: "700" },
   empty: { alignItems: "center", marginTop: 60, gap: 6 },
   emptyText: { color: colors.textPrimary, fontSize: 14, fontWeight: "700", marginTop: 8 },
   emptyHint: { color: colors.textTertiary, fontSize: 12 },
