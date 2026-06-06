@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { api } from "@/src/lib/api";
@@ -38,6 +38,7 @@ type DividaItem = {
 
 export default function Historico() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ q?: string }>();
   const [data, setData] = useState<{
     total_aberto: number;
     total_vencido: number;
@@ -48,6 +49,11 @@ export default function Historico() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
+
+  // Pré-popula a busca quando navega via ?q=Nome (ex.: vindo da tela Devedores)
+  useEffect(() => {
+    if (params?.q && typeof params.q === "string") setQuery(params.q);
+  }, [params?.q]);
 
   const itemsFiltrados = useMemo(() => {
     if (!data?.items) return [];

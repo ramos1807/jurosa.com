@@ -127,7 +127,12 @@ export default function Devedores() {
             </View>
           }
           renderItem={({ item }) => (
-            <View style={styles.card} testID={`devedor-${item.client_id ?? item.client_name}`}>
+            <TouchableOpacity
+              style={styles.card}
+              activeOpacity={0.8}
+              onPress={() => router.push({ pathname: "/(tabs)/historico", params: { q: item.client_name } } as any)}
+              testID={`devedor-${item.client_id ?? item.client_name}`}
+            >
               <View style={styles.cardHeader}>
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>{(item.client_name || "?").charAt(0).toUpperCase()}</Text>
@@ -137,7 +142,7 @@ export default function Devedores() {
                     {item.client_name}
                   </Text>
                   <Text style={styles.cardMeta}>
-                    {item.cheques_qtd + item.emp_qtd} pendência(s)
+                    {item.cheques_qtd + item.emp_qtd} pendência(s) · toque para ver dívidas
                   </Text>
                 </View>
                 <View style={styles.totalBox}>
@@ -174,7 +179,7 @@ export default function Devedores() {
                 <Ionicons name="logo-whatsapp" size={16} color="#0a0a0a" />
                 <Text style={styles.whatsBtnText}>Cobrar via WhatsApp</Text>
               </TouchableOpacity>
-            </View>
+            </TouchableOpacity>
           )}
         />
       )}
