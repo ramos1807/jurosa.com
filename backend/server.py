@@ -2219,18 +2219,22 @@ async def dashboard():
     total_clients = await db.clients.count_documents({})
 
     # === JUROS CONSOLIDADO (cheques + empréstimos + juros de atraso/mora) ===
-    juros_total_consolidado = round(op_total_juros + emp_juros + juros_atraso_total, 2)
-    # juros_pago já inclui o que foi pago em quitações — NÃO somar emp_quitado_juros (double count)
+    # Inclui juros_pendente (rolagens acumuladas) em ambos os tipos
+    emp_aberto_juros_pendente = sum(e.get("juros_pendente", 0) or 0 for e in emps if e.get("status") == "aberto")
+    juros_total_consolidado = round(
+        op_total_juros + cheques_juros_pendente + emp_juros + emp_aberto_juros_pendente + juros_atraso_total,
+        2,
+    )
     juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago, 2)
-    # "A receber" = total não pago em ambos os tipos (descontando o que foi recebido em juros parciais)
+    # "A receber" = total acumulado − já recebido (cheques NÃO subtrai juros_pago pq é receita separada)
     emp_aberto_juros_pago = sum(e.get("juros_pago", 0) or 0 for e in emps if e.get("status") == "aberto")
-    emp_a_receber_juros = max(0.0, round(emp_aberto_juros + emp_juros_atraso - emp_aberto_juros_pago, 2))
+    emp_a_receber_juros = max(0.0, round(emp_aberto_juros + emp_aberto_juros_pendente + emp_juros_atraso - emp_aberto_juros_pago, 2))
     ch_a_receber_juros = sum(
-        max(0.0, (ch.get("juros", 0) or 0) - (ch.get("juros_pago", 0) or 0))
+        max(0.0, (ch.get("juros", 0) or 0) + (ch.get("juros_pendente", 0) or 0))
         for o in ops for ch in o.get("cheques", [])
         if not ch.get("recebido")
     )
-    juros_a_receber_consolidado = round(ch_a_receber_juros + emp_a_receber_juros + cheques_juros_atraso, 2)
+    juros_a_receber_consolidado = round(ch_a_receber_juros + emp_a_receber_juros, 2)
     # A receber bruto já foi calculado no bloco acima (cheques pela face + emp pelo valor_total + juros de atraso)
 
     return {
