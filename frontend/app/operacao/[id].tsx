@@ -396,6 +396,35 @@ export default function OperacaoDetalhe() {
   }
 
   const taxaStr = `${op.taxa.toFixed(2).replace(".", ",")}% ${op.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}`;
+  const totalCheques = op.cheques.length;
+  const recebidos = op.cheques.filter((c) => c.recebido).length;
+  const emAberto = totalCheques - recebidos;
+  const isOpen = emAberto > 0;
+  // Total a receber = soma do face dos cheques EM ABERTO + mora pendente acumulada
+  const hojeMs = (() => { const d = new Date(); d.setHours(0,0,0,0); return d.getTime(); })();
+  const ratePerc = (op.taxa || 0) / 100;
+  let totalAReceber = 0;
+  let moraTotalPendente = 0;
+  op.cheques.forEach((c) => {
+    if (c.recebido) return;
+    totalAReceber += c.valor || 0;
+    const venc = new Date(`${c.vencimento}T00:00:00`).getTime();
+    const diasAtraso = Math.max(0, Math.round((hojeMs - venc) / 86400000));
+    if (diasAtraso > 0) {
+      const mora = op.periodo_taxa === "mensal"
+        ? (c.valor || 0) * ratePerc * (diasAtraso / 30)
+        : (c.valor || 0) * ratePerc * diasAtraso;
+      const jurosPeriodo = c.juros || 0;
+      const pago = c.juros_pago || 0;
+      const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
+      moraTotalPendente += Math.min(restanteTotal, mora);
+    }
+  });
+  // Subtrai juros pagos parciais dos cheques abertos do total a receber
+  const jurosPagosAbertos = op.cheques.reduce((s, c) => s + (c.recebido ? 0 : (c.juros_pago || 0)), 0);
+  totalAReceber = Math.max(0, totalAReceber - jurosPagosAbertos);
+  totalAReceber = Math.round(totalAReceber * 100) / 100;
+  moraTotalPendente = Math.round(moraTotalPendente * 100) / 100;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -403,14 +432,14 @@ export default function OperacaoDetalhe() {
         <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="btn-back">
           <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Recibo</Text>
+        <Text style={styles.topTitle}>Operação</Text>
         <View style={{ flexDirection: "row" }}>
           <TouchableOpacity
             onPress={() => router.push(`/operacao/editar/${op.id}`)}
             style={styles.iconBtn}
             testID="btn-edit"
           >
-            <Ionicons name="create-outline" size={20} color={colors.primary} />
+            <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
           <TouchableOpacity onPress={onShareGeneric} style={styles.iconBtn} testID="btn-share">
             <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
@@ -419,29 +448,57 @@ export default function OperacaoDetalhe() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}>
-        {/* Brand card */}
-        <View style={styles.brandCard}>
-          <Text style={styles.brandName}>CredFácil</Text>
-          <Text style={styles.brandSub}>Resumo da Troca de Cheques</Text>
+        {/* Hero card com status (igual empréstimo) */}
+        <View style={[styles.heroCard, { borderColor: isOpen ? "rgba(245,158,11,0.4)" : "rgba(16,185,129,0.4)", alignItems: "stretch" }]}>
+          <View style={styles.statusRow}>
+            <Text style={styles.heroEyebrow}>{isOpen ? "TOTAL A RECEBER" : "OPERAÇÃO QUITADA"}</Text>
+            <View style={[styles.badge, isOpen ? { backgroundColor: "rgba(245,158,11,0.12)" } : { backgroundColor: "rgba(16,185,129,0.12)" }]}>
+              <Text style={[styles.badgeText, { color: isOpen ? colors.warning : colors.primary }]}>
+                {isOpen ? "ABERTO" : "QUITADO"}
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.heroValue, { color: isOpen ? colors.warning : colors.primary, fontSize: 26 }]} testID="op-total-a-receber">
+            {formatBRL(isOpen ? totalAReceber : op.total_bruto)}
+          </Text>
+          <View style={styles.heroRow}>
+            <View>
+              <Text style={styles.heroLabel}>Cheques</Text>
+              <Text style={styles.heroSmall}>{totalCheques}</Text>
+            </View>
+            <View>
+              <Text style={styles.heroLabel}>Recebidos</Text>
+              <Text style={[styles.heroSmall, { color: colors.primary }]}>{recebidos}</Text>
+            </View>
+            <View>
+              <Text style={styles.heroLabel}>Em aberto</Text>
+              <Text style={[styles.heroSmall, { color: isOpen ? colors.warning : colors.textPrimary }]}>{emAberto}</Text>
+            </View>
+            <View>
+              <Text style={styles.heroLabel}>Líquido</Text>
+              <Text style={styles.heroSmall}>{formatBRL(op.total_liquido)}</Text>
+            </View>
+          </View>
+          {isOpen && moraTotalPendente > 0.01 && (
+            <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+              <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
+                ⚠️ Mora pendente acumulada: {formatBRL(moraTotalPendente)}
+              </Text>
+            </View>
+          )}
         </View>
 
-        {/* Dados principais (igual ao modelo do cliente) */}
+        {/* Dados principais */}
         <View style={styles.card}>
+          <Text style={styles.section}>DADOS</Text>
           <Row label="Cliente" value={op.client_name || "—"} />
+          <Row label="Data da operação" value={isoToBrDate(op.data_operacao)} mono />
           <Row label="Quantidade de cheques" value={String(op.cheques.length)} mono />
           <Row label="Valor total dos cheques" value={formatBRL(op.total_bruto)} mono />
           <Row label="Taxa aplicada" value={taxaStr} mono />
+          <Row label="Tipo de juros" value={op.tipo_juros === "simples" ? "Simples" : "Composto"} />
           <Row label="Juros / Desconto" value={formatBRL(op.total_juros)} mono danger />
-          <Row label="Data da operação" value={isoToBrDate(op.data_operacao)} mono last />
-        </View>
-
-        {/* Valor líquido em destaque */}
-        <View style={styles.heroCard}>
-          <Text style={styles.heroEyebrow}>VALOR LÍQUIDO RECEBIDO</Text>
-          <Text style={styles.heroValue} testID="detail-liquido">
-            {formatBRL(op.total_liquido)}
-          </Text>
-          <Text style={styles.heroThanks}>Obrigado pela preferência.</Text>
+          <Row label="Valor líquido pago ao cliente" value={formatBRL(op.total_liquido)} mono last />
         </View>
 
         {/* Botões de compartilhar */}
@@ -849,8 +906,22 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     padding: space.xl,
     marginBottom: space.md,
-    alignItems: "center",
   },
+  statusRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.sm },
+  badgeText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
+  heroRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: space.lg,
+    paddingTop: space.lg,
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  heroLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
+  heroSmall: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 2 },
   heroEyebrow: {
     color: colors.textTertiary,
     fontSize: 11,
