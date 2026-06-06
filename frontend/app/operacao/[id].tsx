@@ -521,156 +521,189 @@ export default function OperacaoDetalhe() {
           </TouchableOpacity>
         </View>
 
-        {/* Detalhamento dos cheques */}
-        <View style={styles.card}>
-          <Text style={styles.section}>DETALHAMENTO DOS CHEQUES</Text>
-          {op.cheques.map((c, i) => (
-            <View key={i} style={styles.chequeRow} testID={`detail-cheque-${i}`}>
-              <View style={[styles.chequeIndex, c.recebido && { backgroundColor: "rgba(16,185,129,0.25)" }]}>
-                {c.recebido ? (
-                  <Ionicons name="checkmark" size={14} color={colors.primary} />
-                ) : (
-                  <Text style={styles.chequeIndexText}>{i + 1}</Text>
-                )}
+        {/* Detalhamento dos cheques (cada cheque vira um card individual igual empréstimo) */}
+        <Text style={[styles.section, { marginTop: 4, marginBottom: 6, paddingHorizontal: 4 }]}>
+          DETALHAMENTO DOS CHEQUES ({op.cheques.length})
+        </Text>
+        {op.cheques.map((c, i) => {
+          const venc = new Date(`${c.vencimento}T00:00:00`);
+          const hojeD = new Date(); hojeD.setHours(0, 0, 0, 0);
+          const diasAtraso = Math.max(0, Math.round((hojeD.getTime() - venc.getTime()) / 86400000));
+          const isReceived = !!c.recebido;
+          const isOverdue = !isReceived && diasAtraso > 0;
+          const i_taxa = (op.taxa || 0) / 100;
+          const mora = isOverdue
+            ? (op.periodo_taxa === "mensal"
+                ? (c.valor || 0) * i_taxa * (diasAtraso / 30)
+                : (c.valor || 0) * i_taxa * diasAtraso)
+            : 0;
+          const jurosPeriodo = c.juros || 0;
+          const pago = c.juros_pago || 0;
+          const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
+          const moraPendente = Math.min(restanteTotal, mora);
+          const valorAReceberHoje = Math.max(0, (c.valor || 0) - pago + (isOverdue ? moraPendente : 0));
+
+          const statusColor = isReceived ? colors.primary : (isOverdue ? colors.danger : colors.warning);
+          const statusLabel = isReceived ? "RECEBIDO" : (isOverdue ? "VENCIDO" : "ABERTO");
+          const statusBg = isReceived ? "rgba(16,185,129,0.12)" : (isOverdue ? "rgba(239,68,68,0.12)" : "rgba(245,158,11,0.12)");
+
+          return (
+            <View key={i} style={[styles.heroCard, { borderColor: isReceived ? "rgba(16,185,129,0.4)" : (isOverdue ? "rgba(239,68,68,0.4)" : "rgba(245,158,11,0.4)") }]} testID={`detail-cheque-${i}`}>
+              {/* Header com cheque # e status */}
+              <View style={styles.statusRow}>
+                <Text style={[styles.heroEyebrow, { color: colors.textPrimary, fontSize: 13 }]}>
+                  CHEQUE {i + 1}{c.observacao ? ` · ${c.observacao}` : ""}
+                </Text>
+                <View style={[styles.badge, { backgroundColor: statusBg }]}>
+                  <Text style={[styles.badgeText, { color: statusColor }]}>{statusLabel}</Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <View style={styles.chequeTitleRow}>
-                  <Text style={styles.chequeTitle}>
-                    Cheque {i + 1}
-                    {c.observacao ? ` · ${c.observacao}` : ""}
+
+              {/* Valor em destaque */}
+              <Text style={[styles.heroValue, { color: statusColor, fontSize: 24 }]}>
+                {formatBRL(isReceived ? (c.valor || 0) : valorAReceberHoje)}
+              </Text>
+              <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 2 }}>
+                {isReceived ? "Valor recebido" : (pago > 0 ? "A receber (face − juros pagos + mora)" : "Valor a receber")}
+              </Text>
+
+              {/* Breakdown row */}
+              <View style={styles.heroRow}>
+                <View>
+                  <Text style={styles.heroLabel}>Face</Text>
+                  <Text style={styles.heroSmall}>{formatBRL(c.valor || 0)}</Text>
+                </View>
+                <View>
+                  <Text style={styles.heroLabel}>Juros</Text>
+                  <Text style={[styles.heroSmall, { color: colors.warning }]}>{formatBRL(jurosPeriodo)}</Text>
+                </View>
+                <View>
+                  <Text style={styles.heroLabel}>Líquido</Text>
+                  <Text style={styles.heroSmall}>{formatBRL(c.liquido || 0)}</Text>
+                </View>
+                <View>
+                  <Text style={styles.heroLabel}>Vencimento</Text>
+                  <Text style={[styles.heroSmall, { color: isOverdue ? colors.danger : colors.textPrimary, fontSize: 12 }]}>
+                    {isoToBrDate(c.vencimento)}
                   </Text>
-                  {c.recebido && (
-                    <View style={styles.recebidoBadge}>
-                      <Text style={styles.recebidoBadgeText}>RECEBIDO</Text>
-                    </View>
+                </View>
+              </View>
+              {isReceived && c.data_recebimento && (
+                <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 8, textAlign: "right" }}>
+                  Recebido em {isoToBrDate(c.data_recebimento)}
+                </Text>
+              )}
+
+              {/* Mora pendente */}
+              {!isReceived && moraPendente > 0.01 && (
+                <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+                  <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
+                    ⚠️ {mora > 0 ? Math.round((moraPendente / mora) * diasAtraso) : diasAtraso} dia(s) de mora pendente · {formatBRL(moraPendente)}
+                  </Text>
+                  {pago > 0 && (
+                    <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                      Total de mora: {formatBRL(mora)} ({diasAtraso} dias vencidos) − {formatBRL(Math.max(0, pago - jurosPeriodo))} já pago em mora
+                    </Text>
                   )}
                 </View>
-                <Text style={styles.chequeMeta}>
-                  Venc {isoToBrDate(c.vencimento)} · {c.dias ?? 0} dias
-                  {c.recebido && c.data_recebimento ? ` · Em ${isoToBrDate(c.data_recebimento)}` : ""}
-                </Text>
-                {!c.recebido && (() => {
-                  // Mora pendente do cheque: total devido (juros + mora) − já pago, capped em mora.
-                  const venc = new Date(`${c.vencimento}T00:00:00`);
-                  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-                  const diasAtraso = Math.max(0, Math.round((hoje.getTime() - venc.getTime()) / 86400000));
-                  if (diasAtraso <= 0) return null;
-                  const i = (op.taxa || 0) / 100;
-                  const mora = op.periodo_taxa === "mensal"
-                    ? (c.valor || 0) * i * (diasAtraso / 30)
-                    : (c.valor || 0) * i * diasAtraso;
-                  const jurosPeriodo = c.juros || 0;
-                  const pago = c.juros_pago || 0;
-                  const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
-                  const moraPendente = Math.min(restanteTotal, mora);
-                  if (moraPendente <= 0.01) return null;
-                  const diasMoraPendente = mora > 0 ? Math.round((moraPendente / mora) * diasAtraso) : diasAtraso;
-                  return (
-                    <View style={{ marginTop: 6, padding: 6, borderRadius: 6, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
-                      <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
-                        ⚠️ {diasMoraPendente} dia(s) de mora pendente · {formatBRL(moraPendente)}
-                      </Text>
-                    </View>
-                  );
-                })()}
-                <View style={styles.chequeValues}>
-                  <Text style={styles.chequeValor}>{formatBRL(c.valor)}</Text>
-                  <Text style={styles.chequeJuros}>− {formatBRL(c.juros || 0)}</Text>
-                  <Text style={styles.chequeLiquido}>= {formatBRL(c.liquido || 0)}</Text>
+              )}
+
+              {/* Juros já pagos */}
+              {pago > 0 && (
+                <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(16,185,129,0.06)", borderColor: "rgba(16,185,129,0.2)", borderWidth: 1 }}>
+                  <Text style={{ color: colors.primary, fontSize: 11, fontWeight: "700" }}>
+                    ✓ Juros já recebidos: {formatBRL(pago)}
+                  </Text>
                 </View>
+              )}
+
+              {/* Histórico de pagamentos parciais */}
+              {Array.isArray((c as any).juros_pagamentos) && (c as any).juros_pagamentos.length > 0 && (
+                <View style={{ marginTop: 12, paddingTop: 10, borderTopColor: colors.border, borderTopWidth: 1 }}>
+                  <Text style={[styles.section, { marginBottom: 6 }]}>HISTÓRICO DE RECEBIMENTOS</Text>
+                  {(c as any).juros_pagamentos.map((p: any, pi: number) => (
+                    <View key={pi} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6, borderBottomColor: colors.border, borderBottomWidth: pi < (c as any).juros_pagamentos.length - 1 ? 1 : 0 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
+                          {formatBRL(p.valor)}
+                        </Text>
+                        <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
+                          Recebido em {isoToBrDate(p.data)}
+                          {p.dias_usados ? ` · ${p.dias_usados}d corridos` : ""}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          Alert.alert(
+                            "Apagar este recebimento?",
+                            "Vai estornar o valor recebido.",
+                            [
+                              { text: "Cancelar", style: "cancel" },
+                              {
+                                text: "Apagar",
+                                style: "destructive",
+                                onPress: async () => {
+                                  try {
+                                    const next = await api.deletePagamentoCheque(op.id, i, pi);
+                                    setOp(next);
+                                  } catch (e: any) {
+                                    Alert.alert("Erro", e?.message ?? "Falha ao apagar recebimento");
+                                  }
+                                },
+                              },
+                            ],
+                          );
+                        }}
+                        testID={`del-pg-cheque-${i}-${pi}`}
+                      >
+                        <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Action buttons */}
+              {!isReceived ? (
+                <View style={{ marginTop: 16, gap: 8 }}>
+                  <TouchableOpacity
+                    style={styles.recJurosBtn}
+                    onPress={() => receberJuros(i)}
+                    testID={`receber-juros-${i}`}
+                  >
+                    <Ionicons name="trending-up" size={16} color={colors.warning} />
+                    <Text style={styles.recJurosText}>Receber só os juros</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
+                    onPress={() => onAmortizarCheque(i)}
+                    testID={`amortizar-cheque-${i}`}
+                  >
+                    <Ionicons name="arrow-down-circle" size={16} color="#60a5fa" />
+                    <Text style={[styles.recJurosText, { color: "#60a5fa" }]}>Amortizar capital</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.quitarBtn}
+                    onPress={() => toggleCheque(i, false)}
+                    testID={`toggle-cheque-${i}`}
+                  >
+                    <Ionicons name="checkmark-circle" size={18} color="#0a0a0a" />
+                    <Text style={styles.quitarBtnText}>Marcar como Recebido</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
                 <TouchableOpacity
-                  style={[styles.toggleChequeBtn, c.recebido && styles.toggleChequeBtnActive]}
-                  onPress={() => toggleCheque(i, c.recebido)}
+                  style={[styles.recJurosBtn, { marginTop: 16, backgroundColor: "rgba(148,163,184,0.10)", borderColor: "rgba(148,163,184,0.30)" }]}
+                  onPress={() => toggleCheque(i, true)}
                   testID={`toggle-cheque-${i}`}
                 >
-                  <Ionicons
-                    name={c.recebido ? "refresh" : "checkmark-circle"}
-                    size={14}
-                    color={c.recebido ? colors.textSecondary : colors.primary}
-                  />
-                  <Text
-                    style={[
-                      styles.toggleChequeText,
-                      c.recebido && { color: colors.textSecondary },
-                    ]}
-                  >
-                    {c.recebido ? "Marcar como aberto" : "Marcar como recebido"}
-                  </Text>
+                  <Ionicons name="refresh" size={16} color={colors.textSecondary} />
+                  <Text style={[styles.recJurosText, { color: colors.textSecondary }]}>Marcar como aberto</Text>
                 </TouchableOpacity>
-                {!c.recebido && (
-                  <>
-                    <TouchableOpacity
-                      style={styles.recJurosBtn}
-                      onPress={() => receberJuros(i)}
-                      testID={`receber-juros-${i}`}
-                    >
-                      <Ionicons name="trending-up" size={14} color={colors.warning} />
-                      <Text style={styles.recJurosText}>Receber só os juros</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.recJurosBtn, { backgroundColor: "rgba(59,130,246,0.10)", borderColor: "rgba(59,130,246,0.35)" }]}
-                      onPress={() => onAmortizarCheque(i)}
-                      testID={`amortizar-cheque-${i}`}
-                    >
-                      <Ionicons name="arrow-down-circle" size={14} color="#60a5fa" />
-                      <Text style={[styles.recJurosText, { color: "#60a5fa" }]}>Amortizar capital</Text>
-                    </TouchableOpacity>
-                  </>
-                )}
-                {(c.juros_pago || 0) > 0 && (
-                  <Text style={styles.jurosPagoLabel}>
-                    Juros já pagos: {formatBRL(c.juros_pago || 0)}
-                  </Text>
-                )}
-                {Array.isArray((c as any).juros_pagamentos) && (c as any).juros_pagamentos.length > 0 && (
-                  <View style={{ marginTop: 8, paddingTop: 8, borderTopColor: colors.border, borderTopWidth: 1 }}>
-                    <Text style={[styles.jurosPagoLabel, { marginBottom: 6 }]}>HISTÓRICO DE RECEBIMENTOS</Text>
-                    {(c as any).juros_pagamentos.map((p: any, pi: number) => (
-                      <View key={pi} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6, borderBottomColor: colors.border, borderBottomWidth: pi < (c as any).juros_pagamentos.length - 1 ? 1 : 0 }}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: colors.textPrimary, fontSize: 12, fontWeight: "600" }}>
-                            {isoToBrDate(p.data)} · {formatBRL(p.valor)}
-                          </Text>
-                          <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
-                            {p.dias_cobertos ?? 0} dias cobertos
-                            {p.vencimento_anterior && p.vencimento_novo ? ` · Venc ${isoToBrDate(p.vencimento_anterior)} → ${isoToBrDate(p.vencimento_novo)}` : ""}
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          onPress={() => {
-                            Alert.alert(
-                              "Apagar este recebimento?",
-                              "Vai estornar o valor recebido e voltar o vencimento do cheque pra data anterior.",
-                              [
-                                { text: "Cancelar", style: "cancel" },
-                                {
-                                  text: "Apagar",
-                                  style: "destructive",
-                                  onPress: async () => {
-                                    try {
-                                      const next = await api.deletePagamentoCheque(op.id, i, pi);
-                                      setOp(next);
-                                    } catch (e: any) {
-                                      Alert.alert("Erro", e?.message ?? "Falha ao apagar recebimento");
-                                    }
-                                  },
-                                },
-                              ],
-                            );
-                          }}
-                          testID={`del-pg-cheque-${i}-${pi}`}
-                          style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderColor: "rgba(239,68,68,0.3)", borderWidth: 1 }}
-                        >
-                          <Ionicons name="trash-outline" size={14} color={colors.danger} />
-                        </TouchableOpacity>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </View>
+              )}
             </View>
-          ))}
-        </View>
+          );
+        })}
 
         {!!op.observacoes && (
           <View style={styles.card}>
@@ -1024,19 +1057,28 @@ const styles = StyleSheet.create({
   },
   toggleChequeText: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   recJurosBtn: {
-    marginTop: 6,
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
     backgroundColor: "rgba(245,158,11,0.10)",
-    borderColor: "rgba(245,158,11,0.3)",
+    borderColor: "rgba(245,158,11,0.35)",
     borderWidth: 1,
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
   },
-  recJurosText: { color: colors.warning, fontSize: 11, fontWeight: "700" },
+  recJurosText: { color: colors.warning, fontSize: 14, fontWeight: "700" },
+  quitarBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+  },
+  quitarBtnText: { color: "#0a0a0a", fontSize: 15, fontWeight: "700" },
   jurosPagoLabel: { color: colors.textTertiary, fontSize: 10, marginTop: 4, fontStyle: "italic" },
   chequeIndex: {
     width: 28,
