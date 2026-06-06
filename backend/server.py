@@ -2219,10 +2219,14 @@ async def dashboard():
     total_clients = await db.clients.count_documents({})
 
     # === JUROS CONSOLIDADO (cheques + empréstimos + juros de atraso/mora) ===
-    # Inclui juros_pendente (rolagens acumuladas) em ambos os tipos
+    # Total = juros original + juros_pendente + (cheques: juros_pago extra)
+    # Empréstimos: juros_pago já está incluso em juros_pendente (rolagem agora incrementa ambos)
+    # Cheques: juros_pago é receita SEPARADA (rolagem agora só incrementa juros_pago, não c.juros nem pendente)
     emp_aberto_juros_pendente = sum(e.get("juros_pendente", 0) or 0 for e in emps if e.get("status") == "aberto")
     juros_total_consolidado = round(
-        op_total_juros + cheques_juros_pendente + emp_juros + emp_aberto_juros_pendente + juros_atraso_total,
+        op_total_juros + cheques_juros_pendente + cheques_juros_pago
+        + emp_juros + emp_aberto_juros_pendente
+        + juros_atraso_total,
         2,
     )
     juros_recebido_consolidado = round(cheques_juros_pago + emp_juros_pago, 2)
