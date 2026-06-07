@@ -44,6 +44,8 @@ type Mov = {
   vencimento?: string | null;
   pago?: boolean;
   data_pagamento?: string | null;
+  serie_id?: string | null;
+  serie_tipo?: "fixo" | "parcelado" | null;
   created_at: string;
 };
 
@@ -90,6 +92,9 @@ export default function DespesasScreen() {
   const [editing, setEditing] = useState<Mov | null>(null);
   const [editValor, setEditValor] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const [confirmDel, setConfirmDel] = useState<Mov | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Mês selecionado (navegador): formato YYYY-MM
   const [mesSel, setMesSel] = useState(() => todayISO().slice(0, 7));
@@ -202,25 +207,26 @@ export default function DespesasScreen() {
     }
   };
 
+  const doDelete = async (m: Mov, escopo?: "futuras") => {
+    setDeleting(true);
+    try {
+      const qs = escopo ? `?escopo=${escopo}` : "";
+      await fetch(`${BASE}/api/movimentos/${m.id}${qs}`, {
+        method: "DELETE",
+        headers: authH(),
+      });
+      setConfirmDel(null);
+      await load();
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const remove = (m: Mov) => {
-    Alert.alert("Excluir despesa?", m.descricao || "(sem descrição)", [
-      { text: "Cancelar", style: "cancel" },
-      {
-        text: "Excluir",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await fetch(`${BASE}/api/movimentos/${m.id}`, {
-              method: "DELETE",
-              headers: authH(),
-            });
-            await load();
-          } catch (e: any) {
-            Alert.alert("Erro", e?.message ?? "Falha");
-          }
-        },
-      },
-    ]);
+    // Sempre abre o modal customizado (Alert.alert com 3 botões não funciona bem na web)
+    setConfirmDel(m);
   };
 
   // Lista filtrada pelo mês selecionado (mostra só despesas com vencimento naquele mês)
@@ -301,7 +307,7 @@ export default function DespesasScreen() {
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
         <>
-          {/* Navegador de mês */}
+          {/* Navegador de mês + subtotal */}
           <View style={styles.monthNav}>
             <TouchableOpacity
               onPress={() => navegarMes(-1)}
@@ -314,7 +320,30 @@ export default function DespesasScreen() {
                 color={colors.textPrimary}
               />
             </TouchableOpacity>
-            <Text style={styles.monthLabel}>{mesLabel}</Text>
+            <View style={{ flex: 1, alignItems: "center" }}>
+              <Text style={styles.monthLabel}>{mesLabel}</Text>
+              {(subtotalAPagar > 0 || subtotalPago > 0) && (
+                <View style={styles.monthSubRow}>
+                  {subtotalAPagar > 0 && (
+                    <Text
+                      style={[styles.monthSub, { color: colors.warning }]}
+                    >
+                      A pagar: {formatBRL(subtotalAPagar)}
+                    </Text>
+                  )}
+                  {subtotalAPagar > 0 && subtotalPago > 0 && (
+                    <Text style={[styles.monthSub, { color: colors.textTertiary }]}>·</Text>
+                  )}
+                  {subtotalPago > 0 && (
+                    <Text
+                      style={[styles.monthSub, { color: colors.primary }]}
+                    >
+                      Pagas: {formatBRL(subtotalPago)}
+                    </Text>
+                  )}
+                </View>
+              )}
+            </View>
             <TouchableOpacity
               onPress={() => navegarMes(1)}
               style={styles.monthArrow}
@@ -337,26 +366,6 @@ export default function DespesasScreen() {
               </Text>
             </View>
           )}
-
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{mesLabel}</Text>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              {subtotalAPagar > 0 && (
-                <Text
-                  style={[styles.sectionSubtotal, { color: colors.warning }]}
-                >
-                  A pagar: {formatBRL(subtotalAPagar)}
-                </Text>
-              )}
-              {subtotalPago > 0 && (
-                <Text
-                  style={[styles.sectionSubtotal, { color: colors.primary }]}
-                >
-                  Pagas: {formatBRL(subtotalPago)}
-                </Text>
-              )}
-            </View>
-          </View>
 
           <FlatList
             data={itensDoMes}
@@ -802,6 +811,121 @@ export default function DespesasScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      {/* Modal: confirmar exclusão (com suporte a séries) */}
+      <Modal
+        visible={!!confirmDel}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setConfirmDel(null)}
+      >
+        <View style={styles.confirmOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFillObject}
+            onPress={() => !deleting && setConfirmDel(null)}
+            activeOpacity={1}
+          />
+          <View style={styles.confirmBox}>
+            <View
+              style={[
+                styles.confirmIconWrap,
+                { backgroundColor: "rgba(239,68,68,0.15)" },
+              ]}
+            >
+              <Ionicons name="trash" size={22} color={colors.danger} />
+            </View>
+            <Text style={styles.confirmTitle}>
+              {confirmDel?.serie_id
+                ? confirmDel.serie_tipo === "parcelado"
+                  ? "Apagar parcela?"
+                  : "Apagar despesa fixa?"
+                : "Excluir despesa?"}
+            </Text>
+            <Text style={styles.confirmDesc}>
+              {confirmDel?.descricao || "(sem descrição)"}
+            </Text>
+            {confirmDel?.serie_id && (
+              <Text style={styles.confirmHint}>
+                {confirmDel.serie_tipo === "parcelado"
+                  ? "Esta parcela faz parte de uma série parcelada."
+                  : "Esta despesa se repete nos próximos meses."}
+              </Text>
+            )}
+
+            <View style={{ height: space.md }} />
+
+            {confirmDel?.serie_id ? (
+              <>
+                <TouchableOpacity
+                  style={[styles.confirmBtn, styles.confirmBtnOutline]}
+                  disabled={deleting}
+                  onPress={() => confirmDel && doDelete(confirmDel)}
+                  testID="del-so-esta"
+                >
+                  <Ionicons
+                    name="remove-circle-outline"
+                    size={18}
+                    color={colors.textPrimary}
+                  />
+                  <Text style={styles.confirmBtnText}>Apagar só esta</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.confirmBtn, styles.confirmBtnDanger]}
+                  disabled={deleting}
+                  onPress={() => confirmDel && doDelete(confirmDel, "futuras")}
+                  testID="del-futuras"
+                >
+                  {deleting ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <>
+                      <Ionicons name="trash" size={18} color="#fff" />
+                      <Text
+                        style={[
+                          styles.confirmBtnText,
+                          { color: "#fff" },
+                        ]}
+                      >
+                        Apagar esta + futuras
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </>
+            ) : (
+              <TouchableOpacity
+                style={[styles.confirmBtn, styles.confirmBtnDanger]}
+                disabled={deleting}
+                onPress={() => confirmDel && doDelete(confirmDel)}
+                testID="del-confirm"
+              >
+                {deleting ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="trash" size={18} color="#fff" />
+                    <Text
+                      style={[styles.confirmBtnText, { color: "#fff" }]}
+                    >
+                      Excluir
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={[styles.confirmBtn, styles.confirmBtnGhost]}
+              disabled={deleting}
+              onPress={() => setConfirmDel(null)}
+              testID="del-cancel"
+            >
+              <Text style={[styles.confirmBtnText, { color: colors.textSecondary }]}>
+                Cancelar
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -965,6 +1089,17 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     textTransform: "capitalize",
   },
+  monthSubRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  monthSub: {
+    fontSize: 11,
+    fontFamily: "monospace",
+    fontWeight: "700",
+  },
   atrasoBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -1077,4 +1212,72 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   saveBtnText: { color: "#0a0a0a", fontWeight: "700", fontSize: 15 },
+  // ---- confirm modal ----
+  confirmOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    justifyContent: "center",
+    paddingHorizontal: space.xl,
+  },
+  confirmBox: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: space.xl,
+    alignItems: "stretch",
+  },
+  confirmIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    marginBottom: space.md,
+  },
+  confirmTitle: {
+    color: colors.textPrimary,
+    fontSize: 17,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  confirmDesc: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 4,
+  },
+  confirmHint: {
+    color: colors.textTertiary,
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 8,
+    lineHeight: 16,
+  },
+  confirmBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: radius.md,
+    marginTop: 8,
+  },
+  confirmBtnOutline: {
+    borderColor: colors.border,
+    borderWidth: 1,
+    backgroundColor: "transparent",
+  },
+  confirmBtnDanger: {
+    backgroundColor: colors.danger,
+  },
+  confirmBtnGhost: {
+    backgroundColor: "transparent",
+  },
+  confirmBtnText: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "700",
+  },
 });

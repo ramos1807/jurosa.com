@@ -1910,6 +1910,8 @@ class Movimento(BaseModel):
     vencimento: Optional[str] = None  # despesa pode ter vencimento futuro
     pago: bool = True  # despesa pode ser cadastrada como "a pagar"
     data_pagamento: Optional[str] = None
+    serie_id: Optional[str] = None  # agrupa parcelas/recorrências da mesma criação
+    serie_tipo: Optional[Literal["fixo", "parcelado"]] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -1949,6 +1951,7 @@ async def create_movimento(payload: MovimentoCreate):
     # PARCELADO: TODAS com o mesmo valor (vai parcelar realmente).
     if payload.repete and payload.tipo == "despesa":
         n = max(1, int(payload.qtd_parcelas or payload.meses_fixos or 12))
+        serie_id = str(uuid.uuid4())
         primeiro = None
         for i in range(n):
             venc_i = _add_months(base_venc, i)
@@ -1965,6 +1968,8 @@ async def create_movimento(payload: MovimentoCreate):
                 vencimento=venc_i,
                 pago=(pago if i == 0 else False),
                 data_pagamento=(base_data if (pago and i == 0) else None),
+                serie_id=serie_id,
+                serie_tipo=payload.repete,
             )
             await db.movimentos.insert_one(m.dict())
             if i == 0:
@@ -2034,11 +2039,34 @@ async def list_movimentos():
 
 
 @protected_router.delete("/movimentos/{mid}")
-async def delete_movimento(mid: str):
+async def delete_movimento(mid: str, escopo: Optional[str] = None):
+    """
+    escopo:
+      - None (default): apaga apenas este movimento.
+      - "futuras": apaga este + todos da mesma série com vencimento >= deste.
+    """
+    target = await db.movimentos.find_one({"id": mid}, {"_id": 0})
+    if not target:
+        raise HTTPException(404, "Movimento não encontrado")
+
+    if escopo == "futuras" and target.get("serie_id"):
+        venc_ref = target.get("vencimento") or target.get("data") or ""
+        res = await db.movimentos.delete_many({
+            "serie_id": target["serie_id"],
+            "$or": [
+                {"vencimento": {"$gte": venc_ref}},
+                {"$and": [
+                    {"vencimento": {"$in": [None, ""]}},
+                    {"data": {"$gte": venc_ref}},
+                ]},
+            ],
+        })
+        return {"ok": True, "deleted": res.deleted_count}
+
     res = await db.movimentos.delete_one({"id": mid})
     if res.deleted_count == 0:
         raise HTTPException(404, "Movimento não encontrado")
-    return {"ok": True}
+    return {"ok": True, "deleted": 1}
 
 
 # Dashboard
