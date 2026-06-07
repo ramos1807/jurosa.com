@@ -496,12 +496,20 @@ export default function OperacaoDetalhe() {
           const hojeD = new Date(); hojeD.setHours(0, 0, 0, 0);
           const isReceived = !!c.recebido;
           const isOverdue = !isReceived && hojeD.getTime() > venc.getTime();
+          const diasAtraso = isOverdue ? Math.round((hojeD.getTime() - venc.getTime()) / 86400000) : 0;
           const jurosPeriodo = c.juros || 0;
           const pago = c.juros_pago || 0;
           const pendente = c.juros_pendente || 0;
-          // Modelo novo: NÃO há cálculo de mora diária para cheque.
-          // O "a receber" = face + juros pendente (acumulado via rolagem "pagar no final").
+          // Modelo novo: a receber = face + juros pendente acumulado
           const valorAReceberHoje = Math.max(0, (c.valor || 0) + pendente);
+          // Hoje com juros (informativo): inclui mora diária se vencido
+          const iTaxa = (op.taxa || 0) / 100;
+          const moraInformativa = isOverdue
+            ? (op.periodo_taxa === "mensal"
+                ? (c.valor || 0) * iTaxa * (diasAtraso / 30)
+                : (c.valor || 0) * iTaxa * diasAtraso)
+            : 0;
+          const valorHojeComJuros = Math.round((valorAReceberHoje + moraInformativa) * 100) / 100;
 
           const statusColor = isReceived ? colors.primary : (isOverdue ? colors.danger : colors.warning);
           const statusLabel = isReceived ? "RECEBIDO" : (isOverdue ? "VENCIDO" : "ABERTO");
@@ -526,6 +534,17 @@ export default function OperacaoDetalhe() {
               <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 2 }}>
                 {isReceived ? "Valor recebido" : (pago > 0 ? "A receber (face − juros pagos + mora)" : "Valor a receber")}
               </Text>
+              {!isReceived && isOverdue && moraInformativa > 0.01 && (
+                <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Ionicons name="time" size={12} color={colors.danger} />
+                  <Text style={{ color: colors.danger, fontSize: 12, fontWeight: "700" }}>
+                    Hoje com juros: {formatBRL(valorHojeComJuros)}
+                  </Text>
+                  <Text style={{ color: colors.textTertiary, fontSize: 10 }}>
+                    (+{formatBRL(moraInformativa)} de mora · {diasAtraso}d)
+                  </Text>
+                </View>
+              )}
 
               {/* Breakdown row */}
               <View style={styles.heroRow}>
