@@ -1945,6 +1945,8 @@ async def create_movimento(payload: MovimentoCreate):
     base_venc = payload.vencimento or base_data
 
     # Modo "fixo" → gera N meses à frente (default 12). "parcelado" → gera N parcelas numeradas.
+    # FIXO: primeira parcela com o valor; futuras com VALOR 0 (usuário edita cada mês).
+    # PARCELADO: TODAS com o mesmo valor (vai parcelar realmente).
     if payload.repete and payload.tipo == "despesa":
         n = max(1, int(payload.qtd_parcelas or payload.meses_fixos or 12))
         primeiro = None
@@ -1953,9 +1955,11 @@ async def create_movimento(payload: MovimentoCreate):
             desc = payload.descricao or ""
             if payload.repete == "parcelado":
                 desc = f"{desc} {i+1}/{n}".strip()
+            # Valor: parcelado mantém em todas; fixo só na primeira, futuras vão zeradas pra editar
+            valor_i = round(payload.valor, 2) if (payload.repete == "parcelado" or i == 0) else 0.0
             m = Movimento(
                 tipo=payload.tipo,
-                valor=round(payload.valor, 2),
+                valor=valor_i,
                 descricao=desc,
                 data=base_data if i == 0 else venc_i,
                 vencimento=venc_i,
@@ -2005,6 +2009,22 @@ async def desfazer_pagamento(mid: str):
     )
     row.update({"pago": False, "data_pagamento": None})
     return Movimento(**row)
+
+
+@protected_router.patch("/movimentos/{mid}", response_model=Movimento)
+async def patch_movimento(mid: str, payload: dict):
+    row = await db.movimentos.find_one({"id": mid}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Movimento não encontrado")
+    allowed = {"valor", "descricao", "vencimento"}
+    upd = {k: v for k, v in (payload or {}).items() if k in allowed and v is not None}
+    if "valor" in upd:
+        upd["valor"] = round(float(upd["valor"]), 2)
+    if upd:
+        await db.movimentos.update_one({"id": mid}, {"$set": upd})
+        row.update(upd)
+    return Movimento(**row)
+
 
 
 @protected_router.get("/movimentos", response_model=List[Movimento])
