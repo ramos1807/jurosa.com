@@ -2099,6 +2099,22 @@ async def dashboard():
                 cheques_aberto_qtd += 1
                 # Acumula juros pendente (rolagem "pagar no final")
                 cheques_juros_pendente += ch.get("juros_pendente", 0) or 0
+                # Mora diária INFORMATIVA dos cheques vencidos (entra no "a receber")
+                try:
+                    venc_ch = _parse_date(ch.get("vencimento"))
+                    dias_atraso_ch = max(0, (today_date - venc_ch).days)
+                    if dias_atraso_ch > 0:
+                        mora_ch = calcular_juros(
+                            float(ch.get("valor", 0) or 0),
+                            dias_atraso_ch,
+                            float(o.get("taxa", 0) or 0),
+                            o.get("tipo_juros", "simples"),
+                            o.get("periodo_taxa", "mensal"),
+                        )
+                        cheques_juros_atraso += mora_ch
+                        cheques_juros_atraso_pendente += mora_ch
+                except Exception:
+                    pass
 
     # Empréstimos
     emp_principal = sum(e.get("valor_principal", 0) for e in emps)
@@ -2244,7 +2260,7 @@ async def dashboard():
         if ch.get("recebido")
     )
     juros_total_consolidado = round(
-        op_total_juros + cheques_juros_pendente + cheques_juros_pago
+        op_total_juros + cheques_juros_pendente + cheques_juros_pago + cheques_juros_atraso
         + emp_juros + emp_aberto_juros_pendente
         + juros_atraso_total,
         2,
@@ -2260,7 +2276,7 @@ async def dashboard():
         max(0.0, (ch.get("juros", 0) or 0) + (ch.get("juros_pendente", 0) or 0))
         for o in ops for ch in o.get("cheques", [])
         if not ch.get("recebido")
-    )
+    ) + cheques_juros_atraso  # adiciona mora informativa dos vencidos
     juros_a_receber_consolidado = round(ch_a_receber_juros + emp_a_receber_juros, 2)
     # A receber bruto já foi calculado no bloco acima (cheques pela face + emp pelo valor_total + juros de atraso)
 
