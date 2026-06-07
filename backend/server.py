@@ -140,7 +140,7 @@ _raw_db = db
 
 
 class _DBProxy:
-    _TENANT = {"clients", "operations", "emprestimos", "movimentos"}
+    _TENANT = {"clients", "operations", "emprestimos", "movimentos", "notas"}
 
     def __getattr__(self, name):
         # avoid infinite recursion on internal attrs
@@ -2067,6 +2067,87 @@ async def delete_movimento(mid: str, escopo: Optional[str] = None):
     if res.deleted_count == 0:
         raise HTTPException(404, "Movimento não encontrado")
     return {"ok": True, "deleted": 1}
+
+
+# ----------------- NOTAS (Bloco de notas do Painel) -----------------
+class Nota(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    titulo: Optional[str] = ""
+    corpo: str = ""
+    cor: Optional[str] = "amarelo"  # amarelo, verde, azul, rosa, cinza
+    pinned: bool = False
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class NotaCreate(BaseModel):
+    titulo: Optional[str] = ""
+    corpo: str = ""
+    cor: Optional[str] = "amarelo"
+    pinned: Optional[bool] = False
+
+
+class NotaUpdate(BaseModel):
+    titulo: Optional[str] = None
+    corpo: Optional[str] = None
+    cor: Optional[str] = None
+    pinned: Optional[bool] = None
+
+
+@protected_router.get("/notas", response_model=List[Nota])
+async def list_notas():
+    rows = await db.notas.find({}, {"_id": 0}).to_list(length=None)
+    # ordena: pinned primeiro, depois mais recentes
+    rows.sort(
+        key=lambda n: (
+            0 if n.get("pinned") else 1,
+            -(int(("".join(c for c in (n.get("updated_at") or n.get("created_at") or "") if c.isdigit()) or "0")[:14] or "0")),
+        )
+    )
+    return rows
+
+
+@protected_router.post("/notas", response_model=Nota)
+async def create_nota(payload: NotaCreate):
+    if not (payload.corpo or "").strip() and not (payload.titulo or "").strip():
+        raise HTTPException(400, "Nota vazia")
+    n = Nota(
+        titulo=(payload.titulo or "").strip(),
+        corpo=(payload.corpo or "").strip(),
+        cor=payload.cor or "amarelo",
+        pinned=bool(payload.pinned or False),
+    )
+    await db.notas.insert_one(n.dict())
+    return n
+
+
+@protected_router.patch("/notas/{nid}", response_model=Nota)
+async def update_nota(nid: str, payload: NotaUpdate):
+    cur = await db.notas.find_one({"id": nid}, {"_id": 0})
+    if not cur:
+        raise HTTPException(404, "Nota não encontrada")
+    updates: dict = {}
+    if payload.titulo is not None:
+        updates["titulo"] = payload.titulo.strip()
+    if payload.corpo is not None:
+        updates["corpo"] = payload.corpo.strip()
+    if payload.cor is not None:
+        updates["cor"] = payload.cor
+    if payload.pinned is not None:
+        updates["pinned"] = bool(payload.pinned)
+    if updates:
+        updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+        await db.notas.update_one({"id": nid}, {"$set": updates})
+    new = await db.notas.find_one({"id": nid}, {"_id": 0})
+    return new
+
+
+@protected_router.delete("/notas/{nid}")
+async def delete_nota(nid: str):
+    res = await db.notas.delete_one({"id": nid})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Nota não encontrada")
+    return {"ok": True}
 
 
 # Dashboard

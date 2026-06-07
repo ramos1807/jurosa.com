@@ -368,6 +368,24 @@ export default function Dashboard() {
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
           </TouchableOpacity>
 
+          {/* Bloco de notas */}
+          <TouchableOpacity
+            style={[s.devCard, { borderColor: "rgba(59,130,246,0.3)" }]}
+            onPress={() => router.push("/notas")}
+            testID="dash-notas-card"
+            activeOpacity={0.8}
+          >
+            <View style={[s.devIcon, { backgroundColor: "rgba(59,130,246,0.12)" }]}>
+              <Ionicons name="document-text" size={18} color="#3B82F6" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.eyebrowSmall}>BLOCO DE NOTAS</Text>
+              <Text style={[s.devValue, { color: "#3B82F6" }]}>Minhas anotações</Text>
+              <Text style={s.hint}>Lembretes rápidos · cores · fixar no topo</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+          </TouchableOpacity>
+
           {/* Relatório */}
           <TouchableOpacity
             style={[s.devCard, { borderColor: "rgba(16,185,129,0.25)" }]}
