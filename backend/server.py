@@ -1920,19 +1920,61 @@ class MovimentoCreate(BaseModel):
     data: Optional[str] = None
     vencimento: Optional[str] = None
     pago: Optional[bool] = True
+    repete: Optional[Literal["fixo", "parcelado"]] = None
+    qtd_parcelas: Optional[int] = None
+    meses_fixos: Optional[int] = 12  # quantos meses gerar quando fixo
+
+
+def _add_months(iso_date: str, n: int) -> str:
+    from datetime import date as _d
+    y, m, d = [int(x) for x in iso_date.split("-")]
+    m2 = m + n
+    y2 = y + (m2 - 1) // 12
+    m2 = ((m2 - 1) % 12) + 1
+    # último dia do mês de destino
+    import calendar
+    last = calendar.monthrange(y2, m2)[1]
+    d2 = min(d, last)
+    return _d(y2, m2, d2).isoformat()
 
 
 @protected_router.post("/movimentos", response_model=Movimento)
 async def create_movimento(payload: MovimentoCreate):
     pago = payload.pago if payload.pago is not None else True
+    base_data = payload.data or datetime.now(timezone.utc).date().isoformat()
+    base_venc = payload.vencimento or base_data
+
+    # Modo "fixo" → gera N meses à frente (default 12). "parcelado" → gera N parcelas numeradas.
+    if payload.repete and payload.tipo == "despesa":
+        n = max(1, int(payload.qtd_parcelas or payload.meses_fixos or 12))
+        primeiro = None
+        for i in range(n):
+            venc_i = _add_months(base_venc, i)
+            desc = payload.descricao or ""
+            if payload.repete == "parcelado":
+                desc = f"{desc} {i+1}/{n}".strip()
+            m = Movimento(
+                tipo=payload.tipo,
+                valor=round(payload.valor, 2),
+                descricao=desc,
+                data=base_data if i == 0 else venc_i,
+                vencimento=venc_i,
+                pago=(pago if i == 0 else False),
+                data_pagamento=(base_data if (pago and i == 0) else None),
+            )
+            await db.movimentos.insert_one(m.dict())
+            if i == 0:
+                primeiro = m
+        return primeiro
+
     m = Movimento(
         tipo=payload.tipo,
         valor=round(payload.valor, 2),
         descricao=payload.descricao or "",
-        data=payload.data or datetime.now(timezone.utc).date().isoformat(),
+        data=base_data,
         vencimento=payload.vencimento,
         pago=pago,
-        data_pagamento=(payload.data or datetime.now(timezone.utc).date().isoformat()) if pago else None,
+        data_pagamento=(base_data if pago else None),
     )
     await db.movimentos.insert_one(m.dict())
     return m

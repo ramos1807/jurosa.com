@@ -56,6 +56,22 @@ export default function DespesasScreen() {
   const [venc, setVenc] = useState(isoToBrDate(todayISO()));
   const [pago, setPago] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [repete, setRepete] = useState(false);
+  const [repTipo, setRepTipo] = useState<"fixo" | "parcelado">("fixo");
+  const [qtdParcelas, setQtdParcelas] = useState("12");
+
+  // Mês selecionado (navegador): formato YYYY-MM
+  const [mesSel, setMesSel] = useState(() => todayISO().slice(0, 7));
+  const mesesPt = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+  const mesLabel = (() => {
+    const [y, m] = mesSel.split("-");
+    return `${mesesPt[parseInt(m,10)-1]} / ${y}`;
+  })();
+  const navegarMes = (delta: number) => {
+    const [y, m] = mesSel.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    setMesSel(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -88,9 +104,11 @@ export default function DespesasScreen() {
           vencimento: vencISO,
           data: pago ? todayISO() : vencISO,
           pago,
+          repete: repete ? repTipo : null,
+          qtd_parcelas: repete ? Math.max(1, parseInt(qtdParcelas || "1", 10)) : null,
         }),
       });
-      setValor(""); setDesc(""); setVenc(isoToBrDate(todayISO())); setPago(false); setShowAdd(false);
+      setValor(""); setDesc(""); setVenc(isoToBrDate(todayISO())); setPago(false); setRepete(false); setRepTipo("fixo"); setQtdParcelas("12"); setShowAdd(false);
       await load();
     } catch (e: any) {
       Alert.alert("Erro", e?.message ?? "Falha");
@@ -127,30 +145,23 @@ export default function DespesasScreen() {
   const totalPagas = list.filter((m) => m.pago).reduce((s, m) => s + m.valor, 0);
   const totalAPagar = list.filter((m) => !m.pago).reduce((s, m) => s + m.valor, 0);
 
-  // Agrupa por mês (julho/2026, agosto/2026, ...). Não pagas vêm antes; dentro do mês, vencidas primeiro.
-  const sections = useMemo(() => {
-    const meses = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
-    const grupos: Record<string, Mov[]> = {};
-    for (const m of list) {
-      const dataRef = m.vencimento || m.data;
-      const key = dataRef.slice(0, 7); // YYYY-MM
-      if (!grupos[key]) grupos[key] = [];
-      grupos[key].push(m);
-    }
-    const sortedKeys = Object.keys(grupos).sort().reverse(); // mais recente primeiro
-    return sortedKeys.map((k) => {
-      const [y, mo] = k.split("-");
-      const title = `${meses[parseInt(mo, 10) - 1]}/${y}`;
-      // ordena: não-pago vencido > não-pago > pago (mais recente primeiro)
-      const items = grupos[k].sort((a, b) => {
+  // Lista filtrada pelo mês selecionado (mostra só despesas com vencimento naquele mês)
+  const itensDoMes = useMemo(() => {
+    return list
+      .filter((m) => (m.vencimento || m.data).slice(0, 7) === mesSel)
+      .sort((a, b) => {
         if (a.pago !== b.pago) return a.pago ? 1 : -1;
-        return (b.vencimento || b.data).localeCompare(a.vencimento || a.data);
+        return (a.vencimento || a.data).localeCompare(b.vencimento || b.data);
       });
-      const subtotal_pagar = items.filter((i) => !i.pago).reduce((s, i) => s + i.valor, 0);
-      const subtotal_pago = items.filter((i) => i.pago).reduce((s, i) => s + i.valor, 0);
-      return { title, data: items, subtotal_pagar, subtotal_pago };
-    });
-  }, [list]);
+  }, [list, mesSel]);
+
+  // Atrasadas de meses anteriores (não pagas, vencimento < mesSel)
+  const atrasadasAnteriores = useMemo(() => {
+    return list.filter((m) => !m.pago && (m.vencimento || m.data).slice(0, 7) < mesSel);
+  }, [list, mesSel]);
+
+  const subtotalAPagar = itensDoMes.filter((i) => !i.pago).reduce((s, i) => s + i.valor, 0);
+  const subtotalPago = itensDoMes.filter((i) => i.pago).reduce((s, i) => s + i.valor, 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -181,8 +192,41 @@ export default function DespesasScreen() {
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
+        <>
+        {/* Navegador de mês */}
+        <View style={styles.monthNav}>
+          <TouchableOpacity onPress={() => navegarMes(-1)} style={styles.monthArrow} testID="mes-prev">
+            <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text style={styles.monthLabel}>{mesLabel}</Text>
+          <TouchableOpacity onPress={() => navegarMes(1)} style={styles.monthArrow} testID="mes-next">
+            <Ionicons name="chevron-forward" size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
+
+        {atrasadasAnteriores.length > 0 && (
+          <View style={styles.atrasoBanner}>
+            <Ionicons name="warning" size={14} color={colors.danger} />
+            <Text style={styles.atrasoText}>
+              Existem {atrasadasAnteriores.length} parcela(s) em atraso de meses anteriores
+            </Text>
+          </View>
+        )}
+
+        <View style={[styles.sectionHeader, { marginTop: 0 }]}>
+          <Text style={styles.sectionTitle}>{mesLabel}</Text>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            {subtotalAPagar > 0 && (
+              <Text style={[styles.sectionSubtotal, { color: colors.warning }]}>A pagar: {formatBRL(subtotalAPagar)}</Text>
+            )}
+            {subtotalPago > 0 && (
+              <Text style={[styles.sectionSubtotal, { color: colors.primary }]}>Pagas: {formatBRL(subtotalPago)}</Text>
+            )}
+          </View>
+        </View>
+
         <SectionList
-          sections={sections as any}
+          sections={[{ title: mesLabel, data: itensDoMes }] as any}
           keyExtractor={(it: any) => it.id}
           contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
           ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
@@ -195,23 +239,7 @@ export default function DespesasScreen() {
               <Text style={styles.emptyHint}>Toque em + para cadastrar</Text>
             </View>
           }
-          renderSectionHeader={({ section }: any) => (
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{section.title}</Text>
-              <View style={{ flexDirection: "row", gap: 10 }}>
-                {section.subtotal_pagar > 0 && (
-                  <Text style={[styles.sectionSubtotal, { color: colors.warning }]}>
-                    A pagar: {formatBRL(section.subtotal_pagar)}
-                  </Text>
-                )}
-                {section.subtotal_pago > 0 && (
-                  <Text style={[styles.sectionSubtotal, { color: colors.primary }]}>
-                    Pagas: {formatBRL(section.subtotal_pago)}
-                  </Text>
-                )}
-              </View>
-            </View>
-          )}
+          renderSectionHeader={() => null}
           renderItem={({ item }: any) => {
             const venc = item.vencimento || item.data;
             const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
@@ -273,6 +301,7 @@ export default function DespesasScreen() {
             );
           }}
         />
+        </>
       )}
 
       <Modal visible={showAdd} animationType="slide" transparent onRequestClose={() => setShowAdd(false)}>
@@ -332,6 +361,50 @@ export default function DespesasScreen() {
               </Text>
             </TouchableOpacity>
 
+            {/* Repetir: fixo ou parcelado */}
+            <TouchableOpacity
+              style={[styles.checkRow, repete && { borderColor: colors.warning, backgroundColor: "rgba(245,158,11,0.08)" }]}
+              onPress={() => setRepete((v) => !v)}
+              testID="desp-repete"
+            >
+              <Ionicons
+                name={repete ? "checkbox" : "square-outline"}
+                size={22}
+                color={repete ? colors.warning : colors.textTertiary}
+              />
+              <Text style={[styles.checkText, repete && { color: colors.warning }]}>
+                🔁 Repetir nos próximos meses
+              </Text>
+            </TouchableOpacity>
+
+            {repete && (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.repBtn, repTipo === "fixo" && styles.repBtnActive]}
+                    onPress={() => setRepTipo("fixo")}
+                  >
+                    <Text style={[styles.repText, repTipo === "fixo" && { color: colors.primary }]}>Fixo (mensal)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.repBtn, repTipo === "parcelado" && styles.repBtnActive]}
+                    onPress={() => setRepTipo("parcelado")}
+                  >
+                    <Text style={[styles.repText, repTipo === "parcelado" && { color: colors.primary }]}>Parcelado</Text>
+                  </TouchableOpacity>
+                </View>
+                <TextInput
+                  style={styles.input}
+                  value={qtdParcelas}
+                  onChangeText={(t) => setQtdParcelas(t.replace(/\D/g, ""))}
+                  keyboardType="numeric"
+                  placeholder={repTipo === "fixo" ? "Quantos meses (ex: 12)" : "Qtd. parcelas (ex: 6)"}
+                  placeholderTextColor={colors.textTertiary}
+                  testID="desp-qtd-parcelas"
+                />
+              </View>
+            )}
+
             <TouchableOpacity
               style={[styles.saveBtn, saving && { opacity: 0.6 }]}
               disabled={saving}
@@ -385,6 +458,45 @@ const styles = StyleSheet.create({
     textTransform: "capitalize",
   },
   sectionSubtotal: { fontSize: 11, fontFamily: "monospace", fontWeight: "700" },
+  monthNav: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+    paddingHorizontal: space.lg,
+    marginHorizontal: space.lg,
+    marginTop: space.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  monthArrow: { padding: 6 },
+  monthLabel: { color: colors.textPrimary, fontSize: 16, fontWeight: "800", textTransform: "capitalize" },
+  atrasoBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(239,68,68,0.10)",
+    borderColor: "rgba(239,68,68,0.30)",
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginHorizontal: space.lg,
+    marginTop: space.sm,
+    borderRadius: radius.md,
+  },
+  atrasoText: { color: colors.danger, fontSize: 12, fontWeight: "700", flex: 1 },
+  repBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderColor: colors.border,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  repBtnActive: { borderColor: colors.primary, backgroundColor: "rgba(16,185,129,0.10)" },
+  repText: { color: colors.textSecondary, fontSize: 13, fontWeight: "700" },
   empty: { alignItems: "center", marginTop: 60, gap: 6 },
   emptyText: { color: colors.textPrimary, fontSize: 14, fontWeight: "700", marginTop: 8 },
   emptyHint: { color: colors.textTertiary, fontSize: 12 },
