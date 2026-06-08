@@ -21,6 +21,9 @@ import { api } from "@/src/lib/api";
 import { useAuth } from "@/src/lib/auth";
 import { formatBRL, formatCurrencyInput, parseBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
+import { storage } from "@/src/utils/storage";
+
+const HIDE_VALUES_KEY = "painel_hide_values_v1";
 
 type Stats = {
   valor_emprestado_bruto: number;
@@ -58,6 +61,27 @@ export default function Dashboard() {
   const [movValor, setMovValor] = useState("");
   const [movDesc, setMovDesc] = useState("");
   const [movSaving, setMovSaving] = useState(false);
+  const [hideValues, setHideValues] = useState(false);
+
+  // Carrega preferência de ocultar valores
+  useFocusEffect(
+    useCallback(() => {
+      (async () => {
+        const v = await storage.getItem(HIDE_VALUES_KEY, false);
+        setHideValues(!!v);
+      })();
+    }, []),
+  );
+
+  const toggleHide = async () => {
+    const next = !hideValues;
+    setHideValues(next);
+    await storage.setItem(HIDE_VALUES_KEY, next);
+  };
+
+  // Wrapper p/ formatar valores respeitando a preferência
+  const fmt = (v: number | null | undefined) =>
+    hideValues ? "R$ ••••••" : formatBRL(v ?? 0);
 
   const load = useCallback(async () => {
     try {
@@ -121,22 +145,44 @@ export default function Dashboard() {
                 </Text>
               )}
             </View>
-            <TouchableOpacity
-              onPress={onLogout}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-              testID="btn-logout"
-            >
-              <Ionicons name="log-out-outline" size={20} color={colors.textSecondary} />
-            </TouchableOpacity>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TouchableOpacity
+                onPress={toggleHide}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: colors.surface,
+                  borderWidth: 1,
+                  borderColor: hideValues ? colors.warning : colors.border,
+                }}
+                testID="btn-toggle-hide"
+              >
+                <Ionicons
+                  name={hideValues ? "eye-off-outline" : "eye-outline"}
+                  size={20}
+                  color={hideValues ? colors.warning : colors.textSecondary}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={onLogout}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: colors.surface,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+                testID="btn-logout"
+              >
+                <Ionicons name="log-out-outline" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 
@@ -146,7 +192,7 @@ export default function Dashboard() {
           <View style={[s.bigCard, { borderColor: (stats?.saldo_disponivel ?? 0) >= 0 ? "rgba(16,185,129,0.4)" : "rgba(239,68,68,0.4)" }]} testID="card-saldo-disponivel">
             <Text style={s.eyebrowSmall}>SALDO DISPONÍVEL PARA EMPRÉSTIMO</Text>
             <Text style={[s.bigValue, { color: (stats?.saldo_disponivel ?? 0) >= 0 ? colors.primary : colors.danger }]} testID="saldo-disponivel">
-              {formatBRL(stats?.saldo_disponivel ?? 0)}
+              {fmt(stats?.saldo_disponivel ?? 0)}
             </Text>
             <Text style={s.hint}>Entradas reais − saídas reais (capital fica negativo até cliente pagar)</Text>
 
@@ -173,7 +219,7 @@ export default function Dashboard() {
               <Ionicons name="wallet" size={24} color={colors.primary} />
             </View>
             <Text style={[s.midValue, { color: colors.primary, fontSize: 26 }]} testID="patrimonio-total">
-              {formatBRL(((stats?.saldo_disponivel ?? 0) + (stats?.valor_a_receber_bruto ?? 0)))}
+              {fmt(((stats?.saldo_disponivel ?? 0) + (stats?.valor_a_receber_bruto ?? 0)))}
             </Text>
             <Text style={s.hint}>Disponível em caixa + A receber dos clientes</Text>
 
@@ -189,7 +235,7 @@ export default function Dashboard() {
                 </View>
               </View>
               <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="saldo-disponivel">
-                {formatBRL(stats?.saldo_disponivel ?? 0)}
+                {fmt(stats?.saldo_disponivel ?? 0)}
               </Text>
             </View>
 
@@ -203,7 +249,7 @@ export default function Dashboard() {
                 </View>
               </View>
               <Text style={{ color: colors.textSecondary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="valor-emprestado-bruto">
-                {formatBRL(stats?.valor_emprestado_bruto ?? 0)}
+                {fmt(stats?.valor_emprestado_bruto ?? 0)}
               </Text>
             </View>
 
@@ -217,7 +263,7 @@ export default function Dashboard() {
                 </View>
               </View>
               <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="a-receber-bruto">
-                {formatBRL(stats?.valor_a_receber_bruto ?? 0)}
+                {fmt(stats?.valor_a_receber_bruto ?? 0)}
               </Text>
             </View>
           </View>
@@ -234,29 +280,29 @@ export default function Dashboard() {
               <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
             </View>
             <Text style={[s.midValue, { color: colors.primary }]} testID="juros-consolidado">
-              {formatBRL(stats?.juros_total_consolidado ?? 0)}
+              {fmt(stats?.juros_total_consolidado ?? 0)}
             </Text>
             <View style={{ flexDirection: "row", gap: 12, marginTop: 6, flexWrap: "wrap" }}>
               <View style={{ flex: 1, minWidth: 110 }}>
                 <Text style={s.hint}>✓ Recebido</Text>
                 <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
-                  {formatBRL(stats?.juros_recebido_consolidado ?? 0)}
+                  {fmt(stats?.juros_recebido_consolidado ?? 0)}
                 </Text>
               </View>
               <View style={{ flex: 1, minWidth: 110 }}>
                 <Text style={s.hint}>⌛ A receber</Text>
                 <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
-                  {formatBRL(stats?.juros_a_receber_consolidado ?? 0)}
+                  {fmt(stats?.juros_a_receber_consolidado ?? 0)}
                 </Text>
               </View>
             </View>
             <Text style={[s.hint, { marginTop: 6 }]}>
-              Cheques: {formatBRL(stats?.cheques_juros ?? 0)} · Empréstimos: {formatBRL(stats?.emprestimos_juros ?? 0)} · Toque pra ver por mês
+              Cheques: {fmt(stats?.cheques_juros ?? 0)} · Empréstimos: {fmt(stats?.emprestimos_juros ?? 0)} · Toque pra ver por mês
             </Text>
             {(stats?.juros_atraso_pendente ?? 0) > 0.01 && (
               <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
                 <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
-                  ⚠️ Juros de mora pendente: {formatBRL(stats?.juros_atraso_pendente ?? 0)}
+                  ⚠️ Juros de mora pendente: {fmt(stats?.juros_atraso_pendente ?? 0)}
                 </Text>
                 <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
                   Acumulado das dívidas vencidas (descontando o que já foi recebido)
@@ -269,7 +315,7 @@ export default function Dashboard() {
           <View style={s.card}>
             <Text style={s.eyebrowSmall}>JUROS DO MÊS</Text>
             <Text style={[s.midValue, { color: colors.primary }]} testID="juros-mes">
-              {formatBRL(stats?.mes_juros ?? 0)}
+              {fmt(stats?.mes_juros ?? 0)}
             </Text>
             <Text style={s.hint}>Juros realizados no mês corrente</Text>
           </View>
@@ -281,7 +327,7 @@ export default function Dashboard() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.eyebrowSmall}>DEVEDORES</Text>
-              <Text style={s.devValue}>{formatBRL(devTotal)}</Text>
+              <Text style={s.devValue}>{fmt(devTotal)}</Text>
               <Text style={s.hint}>{devQtd} cliente(s)</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
@@ -418,15 +464,15 @@ export default function Dashboard() {
             <View style={s.movRow}>
               <View style={{ flex: 1 }}>
                 <Text style={s.movLabel}>Aportes</Text>
-                <Text style={[s.movValue, { color: colors.primary }]}>{formatBRL(stats?.mov_aporte ?? 0)}</Text>
+                <Text style={[s.movValue, { color: colors.primary }]}>{fmt(stats?.mov_aporte ?? 0)}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={s.movLabel}>Retiradas</Text>
-                <Text style={[s.movValue, { color: colors.danger }]}>{formatBRL(stats?.mov_retirada ?? 0)}</Text>
+                <Text style={[s.movValue, { color: colors.danger }]}>{fmt(stats?.mov_retirada ?? 0)}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={s.movLabel}>Despesas</Text>
-                <Text style={[s.movValue, { color: colors.warning }]}>{formatBRL(stats?.mov_despesa ?? 0)}</Text>
+                <Text style={[s.movValue, { color: colors.warning }]}>{fmt(stats?.mov_despesa ?? 0)}</Text>
               </View>
             </View>
             <Text style={[s.hint, { marginTop: 8 }]}>Toque pra ver, editar ou excluir aportes/retiradas</Text>
