@@ -30,6 +30,7 @@ import {
   todayISO,
 } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
+import { storage } from "@/src/utils/storage";
 
 type ChequeDraft = {
   observacao: string;
@@ -91,6 +92,11 @@ export default function NovaOperacao() {
 function ChequeForm({ onBack }: { onBack: () => void }) {
   const router = useRouter();
 
+  const DRAFT_KEY = "nova_cheque_draft_v1";
+  const todayKey = () => todayISO(); // "YYYY-MM-DD"
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+
   const [tipoJuros, setTipoJuros] = useState<"simples" | "composto">("simples");
   const [periodoTaxa, setPeriodoTaxa] = useState<"mensal" | "diaria">("mensal");
   const [taxaText, setTaxaText] = useState("");
@@ -120,6 +126,125 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     api.listClients().then(setClientes).catch(() => {});
   }, []);
+
+  // ----- RASCUNHO (válido só pelo dia) -----
+  const isFormDirty = useCallback(() => {
+    if (clienteId || clienteNome.trim()) return true;
+    if (taxaText.trim() || despesaText.trim() || observacoes.trim()) return true;
+    if (cheques.some((c) => c.valorText.trim() || c.vencimentoText.trim() || c.observacao.trim()))
+      return true;
+    return false;
+  }, [clienteId, clienteNome, taxaText, despesaText, observacoes, cheques]);
+
+  // Restaura rascunho do dia (se existir) ao montar
+  useEffect(() => {
+    (async () => {
+      const raw = await storage.getItem(DRAFT_KEY, "");
+      if (!raw || typeof raw !== "string") return;
+      let draft: any = null;
+      try {
+        draft = JSON.parse(raw);
+      } catch {
+        await storage.removeItem(DRAFT_KEY);
+        return;
+      }
+      if (!draft || draft.dia !== todayKey()) {
+        if (draft) await storage.removeItem(DRAFT_KEY);
+        return;
+      }
+      // Pergunta se quer restaurar
+      Alert.alert(
+        "Rascunho de hoje",
+        `Você tem uma operação em rascunho de ${draft.clienteNome || "cliente"}. Deseja restaurar?`,
+        [
+          {
+            text: "Descartar",
+            style: "destructive",
+            onPress: async () => {
+              await storage.removeItem(DRAFT_KEY);
+              setHasDraft(false);
+            },
+          },
+          {
+            text: "Restaurar",
+            onPress: () => {
+              setTipoJuros(draft.tipoJuros || "simples");
+              setPeriodoTaxa(draft.periodoTaxa || "mensal");
+              setTaxaText(draft.taxaText || "");
+              setDataOperacaoText(draft.dataOperacaoText || isoToBrDate(todayISO()));
+              setDespesaText(draft.despesaText || "");
+              setObservacoes(draft.observacoes || "");
+              setObsCliente(draft.obsCliente || "");
+              setClienteNome(draft.clienteNome || "");
+              setClienteId(draft.clienteId || null);
+              setCheques(draft.cheques?.length ? draft.cheques : [emptyCheque()]);
+              setHasDraft(true);
+            },
+          },
+        ],
+      );
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saveAsDraft = async () => {
+    if (!isFormDirty()) {
+      Alert.alert("Atenção", "Preencha pelo menos um campo antes de salvar em rascunho.");
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      const draft = {
+        dia: todayKey(),
+        savedAt: new Date().toISOString(),
+        tipoJuros,
+        periodoTaxa,
+        taxaText,
+        dataOperacaoText,
+        despesaText,
+        observacoes,
+        obsCliente,
+        clienteNome,
+        clienteId,
+        cheques,
+      };
+      await storage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      setHasDraft(true);
+      Alert.alert(
+        "Rascunho salvo",
+        "Você pode continuar essa operação mais tarde. O rascunho expira no fim do dia.",
+        [
+          {
+            text: "Continuar editando",
+            style: "cancel",
+          },
+          {
+            text: "Limpar formulário",
+            onPress: () => {
+              setCheques([emptyCheque()]);
+              setTaxaText("");
+              setDespesaText("");
+              setObservacoes("");
+              setObsCliente("");
+              setClienteNome("");
+              setClienteId(null);
+              setPreview(null);
+            },
+          },
+        ],
+      );
+    } catch (e: any) {
+      Alert.alert("Erro", e?.message ?? "Falha ao salvar rascunho.");
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const clearDraft = async () => {
+    await storage.removeItem(DRAFT_KEY);
+    setHasDraft(false);
+  };
+  // ----- /RASCUNHO -----
 
   // Função robusta de normalização: remove acentos, caixa baixa, trim
   const normalize = (s: string) =>
@@ -251,6 +376,7 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
       setClienteNome("");
       setClienteId(null);
       setPreview(null);
+      await clearDraft();
       router.push(`/operacao/${op.id}`);
     } catch (e: any) {
       Alert.alert("Erro", e?.message ?? "Falha ao salvar.");
@@ -481,7 +607,7 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
               <View style={styles.clientList}>
                 {clientesFiltrados.length === 0 ? (
                   <Text style={styles.clientEmpty}>
-                    Nenhum cliente encontrado com "{clienteNome}". Continue digitando o nome completo para cadastrar um novo.
+                    Nenhum cliente encontrado com &quot;{clienteNome}&quot;. Continue digitando o nome completo para cadastrar um novo.
                   </Text>
                 ) : (
                   <>
@@ -796,6 +922,30 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
               </>
             )}
           </TouchableOpacity>
+
+          {/* Salvar em rascunho (vale só pelo dia) */}
+          <TouchableOpacity
+            style={[styles.draftBtn, savingDraft && { opacity: 0.5 }]}
+            disabled={savingDraft}
+            onPress={saveAsDraft}
+            testID="btn-rascunho"
+          >
+            {savingDraft ? (
+              <ActivityIndicator color={colors.warning} />
+            ) : (
+              <>
+                <Ionicons name="bookmark-outline" size={18} color={colors.warning} />
+                <Text style={styles.draftBtnText}>
+                  {hasDraft ? "Atualizar rascunho" : "Salvar em rascunho"}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+          {hasDraft && (
+            <Text style={styles.draftHint}>
+              📌 Rascunho ativo · expira no fim do dia
+            </Text>
+          )}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -1056,6 +1206,30 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   saveBtnText: { color: "#0a0a0a", fontSize: 15, fontWeight: "700", letterSpacing: 0.3 },
+  draftBtn: {
+    marginTop: 10,
+    paddingVertical: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    backgroundColor: "rgba(245,158,11,0.10)",
+  },
+  draftBtnText: {
+    color: colors.warning,
+    fontSize: 14,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  draftHint: {
+    color: colors.warning,
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 6,
+  },
   whatsBtn: {
     backgroundColor: "#25D366",
     borderRadius: radius.md,
