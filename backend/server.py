@@ -2601,13 +2601,24 @@ async def send_push(recipients: List[str], data: dict, idempotency_key: Optional
 
 @protected_router.post("/notify-due")
 async def notify_due(user_id: str):
-    """Envia notificações para o usuário sobre cheques/empréstimos vencendo hoje ou amanhã."""
+    """Envia push pra um usuário específico sobre cheques/empréstimos/despesas que vencem HOJE,
+    + um resumo do dia. Chamado pelo scheduler diário OU manualmente.
+
+    NÃO envia notificação no dia ANTERIOR (1 dia antes) — somente no dia do vencimento.
+    """
     today = _today_br()
-    tomorrow = today + timedelta(days=1)
-    ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
-    emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
+    # Multi-tenant: usa o contexto do user_id explicitamente
+    ops = await _raw_db.operations.find({"user_id": user_id}, {"_id": 0}).to_list(5000)
+    emps = await _raw_db.emprestimos.find({"user_id": user_id}, {"_id": 0}).to_list(5000)
+    movs = await _raw_db.movimentos.find({"user_id": user_id, "tipo": "despesa", "pago": False}, {"_id": 0}).to_list(5000)
 
     sent = 0
+
+    # Lista do que vence hoje pra montar o resumo
+    cheques_hoje: list = []
+    emps_hoje: list = []
+    desp_hoje: list = []
+
     for o in ops:
         for ch in o.get("cheques", []):
             if ch.get("recebido"):
@@ -2617,12 +2628,12 @@ async def notify_due(user_id: str):
             except Exception:
                 continue
             if venc == today:
-                await _safe_push(user_id, "Cheque vence hoje!",
-                                 f"{o.get('client_name','')} · R$ {ch.get('valor',0):.2f}".replace(".", ","))
-                sent += 1
-            elif venc == tomorrow:
-                await _safe_push(user_id, "Cheque vence amanhã",
-                                 f"{o.get('client_name','')} · R$ {ch.get('valor',0):.2f}".replace(".", ","))
+                cheques_hoje.append({"cliente": o.get("client_name", ""), "valor": ch.get("valor", 0)})
+                await _safe_push(
+                    user_id,
+                    "Cheque vence hoje!",
+                    f"{o.get('client_name','')} · R$ {ch.get('valor',0):.2f}".replace(".", ","),
+                )
                 sent += 1
 
     for e in emps:
@@ -2633,14 +2644,99 @@ async def notify_due(user_id: str):
         except Exception:
             continue
         if venc == today:
-            await _safe_push(user_id, "Empréstimo vence hoje!",
-                             f"{e.get('client_name','')} · R$ {e.get('valor_total',0):.2f}".replace(".", ","))
+            emps_hoje.append({"cliente": e.get("client_name", ""), "valor": e.get("valor_total", 0)})
+            await _safe_push(
+                user_id,
+                "Empréstimo vence hoje!",
+                f"{e.get('client_name','')} · R$ {e.get('valor_total',0):.2f}".replace(".", ","),
+            )
             sent += 1
-        elif venc == tomorrow:
-            await _safe_push(user_id, "Empréstimo vence amanhã",
-                             f"{e.get('client_name','')} · R$ {e.get('valor_total',0):.2f}".replace(".", ","))
+
+    for m in movs:
+        try:
+            venc = _parse_date(m.get("vencimento") or m.get("data"))
+        except Exception:
+            continue
+        if venc == today:
+            desp_hoje.append({"desc": m.get("descricao", ""), "valor": m.get("valor", 0)})
+            await _safe_push(
+                user_id,
+                "Despesa vence hoje",
+                f"{m.get('descricao','(sem descrição)')} · R$ {m.get('valor',0):.2f}".replace(".", ","),
+            )
             sent += 1
-    return {"sent": sent}
+
+    # Resumo diário: 1 notificação consolidando tudo
+    total_itens = len(cheques_hoje) + len(emps_hoje) + len(desp_hoje)
+    if total_itens > 0:
+        total_a_receber = sum(c["valor"] for c in cheques_hoje) + sum(e["valor"] for e in emps_hoje)
+        total_a_pagar = sum(d["valor"] for d in desp_hoje)
+        partes: list = []
+        if cheques_hoje:
+            partes.append(f"{len(cheques_hoje)} cheque(s)")
+        if emps_hoje:
+            partes.append(f"{len(emps_hoje)} empréstimo(s)")
+        if desp_hoje:
+            partes.append(f"{len(desp_hoje)} despesa(s)")
+        msg_partes = " · ".join(partes)
+        if total_a_receber > 0:
+            msg_partes += f" · A receber: R$ {total_a_receber:.2f}".replace(".", ",")
+        if total_a_pagar > 0:
+            msg_partes += f" · A pagar: R$ {total_a_pagar:.2f}".replace(".", ",")
+        await _safe_push(user_id, "Resumo do dia · Juro.SA", msg_partes)
+        sent += 1
+
+    return {"sent": sent, "cheques": len(cheques_hoje), "emprestimos": len(emps_hoje), "despesas": len(desp_hoje)}
+
+
+@protected_router.post("/notify-summary")
+async def notify_summary(user_id: str):
+    """Devolve o resumo do dia (mesmos dados que notify_due) SEM enviar push.
+    Usado pelo app pra mostrar o banner ao abrir."""
+    today = _today_br()
+    ops = await _raw_db.operations.find({"user_id": user_id}, {"_id": 0}).to_list(5000)
+    emps = await _raw_db.emprestimos.find({"user_id": user_id}, {"_id": 0}).to_list(5000)
+    movs = await _raw_db.movimentos.find({"user_id": user_id, "tipo": "despesa", "pago": False}, {"_id": 0}).to_list(5000)
+
+    cheques_hoje = 0
+    emps_hoje_q = 0
+    desp_hoje_q = 0
+    total_a_receber = 0.0
+    total_a_pagar = 0.0
+    for o in ops:
+        for ch in o.get("cheques", []):
+            if ch.get("recebido"):
+                continue
+            try:
+                if _parse_date(ch.get("vencimento")) == today:
+                    cheques_hoje += 1
+                    total_a_receber += float(ch.get("valor", 0))
+            except Exception:
+                pass
+    for e in emps:
+        if e.get("status") != "aberto":
+            continue
+        try:
+            if _parse_date(e.get("data_vencimento")) == today:
+                emps_hoje_q += 1
+                total_a_receber += float(e.get("valor_total", 0))
+        except Exception:
+            pass
+    for m in movs:
+        try:
+            if _parse_date(m.get("vencimento") or m.get("data")) == today:
+                desp_hoje_q += 1
+                total_a_pagar += float(m.get("valor", 0))
+        except Exception:
+            pass
+    return {
+        "today": today.isoformat(),
+        "cheques_hoje": cheques_hoje,
+        "emprestimos_hoje": emps_hoje_q,
+        "despesas_hoje": desp_hoje_q,
+        "total_a_receber": round(total_a_receber, 2),
+        "total_a_pagar": round(total_a_pagar, 2),
+    }
 
 
 async def _safe_push(user_id: str, title: str, message: str):
@@ -2675,6 +2771,42 @@ async def _create_indexes():
         await _raw_db.payments.create_index([("user_id", 1), ("created_at", -1)])
     except Exception as e:
         logger.warning(f"index creation failed: {e}")
+
+    # Scheduler diário (08:00 BRT) — envia push do dia pra todos os usuários cadastrados
+    try:
+        from apscheduler.schedulers.asyncio import AsyncIOScheduler
+        from apscheduler.triggers.cron import CronTrigger
+        global _scheduler
+        _scheduler = AsyncIOScheduler(timezone=TZ_BR)
+
+        async def _push_daily_for_all():
+            try:
+                users = await _raw_db.users.find({}, {"_id": 0, "user_id": 1}).to_list(5000)
+                logger.info(f"[scheduler] daily push run: {len(users)} users")
+                for u in users:
+                    uid = u.get("user_id")
+                    if not uid:
+                        continue
+                    try:
+                        await notify_due(user_id=uid)
+                    except Exception as inner:
+                        logger.warning(f"[scheduler] notify_due failed for {uid}: {inner}")
+            except Exception as e:
+                logger.warning(f"[scheduler] daily run failed: {e}")
+
+        _scheduler.add_job(
+            _push_daily_for_all,
+            CronTrigger(hour=8, minute=0, timezone=TZ_BR),
+            id="daily_push_8am_br",
+            replace_existing=True,
+        )
+        _scheduler.start()
+        logger.info("[scheduler] daily push scheduled for 08:00 BRT")
+    except Exception as e:
+        logger.warning(f"[scheduler] startup failed: {e}")
+
+
+_scheduler = None
 
 
 @app.on_event("shutdown")

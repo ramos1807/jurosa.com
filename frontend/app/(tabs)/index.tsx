@@ -17,7 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
-import { api } from "@/src/lib/api";
+import { api, getAuthToken } from "@/src/lib/api";
 import { useAuth } from "@/src/lib/auth";
 import { formatBRL, formatCurrencyInput, parseBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
@@ -62,6 +62,13 @@ export default function Dashboard() {
   const [movDesc, setMovDesc] = useState("");
   const [movSaving, setMovSaving] = useState(false);
   const [hideValues, setHideValues] = useState(false);
+  const [resumo, setResumo] = useState<{
+    cheques_hoje: number;
+    emprestimos_hoje: number;
+    despesas_hoje: number;
+    total_a_receber: number;
+    total_a_pagar: number;
+  } | null>(null);
 
   // Carrega preferência de ocultar valores
   useFocusEffect(
@@ -97,9 +104,30 @@ export default function Dashboard() {
     }
   }, []);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  // Resumo do dia (pra banner)
+  const loadResumo = useCallback(async (userId: string) => {
+    try {
+      const t = getAuthToken();
+      const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+      const r = await fetch(`${BASE}/api/notify-summary?user_id=${userId}`, {
+        method: "POST",
+        headers: t ? { Authorization: `Bearer ${t}` } : {},
+      });
+      if (!r.ok) return;
+      const data = await r.json();
+      const totalItens = (data.cheques_hoje || 0) + (data.emprestimos_hoje || 0) + (data.despesas_hoje || 0);
+      setResumo(totalItens > 0 ? data : null);
+    } catch (e) {
+      // silencioso
+    }
+  }, []);
 
   const { user, signOut } = useAuth();
+
+  useFocusEffect(useCallback(() => {
+    load();
+    if (user?.id) loadResumo(user.id);
+  }, [load, loadResumo, user?.id]));
   const onLogout = () => {
     Alert.alert("Sair da conta?", "Você precisará entrar novamente para acessar.", [
       { text: "Cancelar", style: "cancel" },
@@ -188,6 +216,37 @@ export default function Dashboard() {
 
         {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} /> : (
         <>
+          {/* Resumo do dia (push em background + banner ao abrir) */}
+          {resumo && (
+            <View style={s.resumoBanner} testID="resumo-dia-banner">
+              <View style={s.resumoIcon}>
+                <Ionicons name="today" size={20} color={colors.warning} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.resumoTitle}>Resumo do dia</Text>
+                <Text style={s.resumoBody}>
+                  {[
+                    resumo.cheques_hoje > 0 ? `${resumo.cheques_hoje} cheque${resumo.cheques_hoje > 1 ? "s" : ""}` : "",
+                    resumo.emprestimos_hoje > 0 ? `${resumo.emprestimos_hoje} empréstimo${resumo.emprestimos_hoje > 1 ? "s" : ""}` : "",
+                    resumo.despesas_hoje > 0 ? `${resumo.despesas_hoje} despesa${resumo.despesas_hoje > 1 ? "s" : ""}` : "",
+                  ].filter(Boolean).join(" · ")}
+                </Text>
+                <View style={{ flexDirection: "row", gap: 14, marginTop: 4 }}>
+                  {resumo.total_a_receber > 0 && (
+                    <Text style={[s.resumoValor, { color: colors.primary }]}>
+                      A receber: {fmt(resumo.total_a_receber)}
+                    </Text>
+                  )}
+                  {resumo.total_a_pagar > 0 && (
+                    <Text style={[s.resumoValor, { color: colors.danger }]}>
+                      A pagar: {fmt(resumo.total_a_pagar)}
+                    </Text>
+                  )}
+                </View>
+              </View>
+            </View>
+          )}
+
           {/* Saldo disponível */}
           <View style={[s.bigCard, { borderColor: (stats?.saldo_disponivel ?? 0) >= 0 ? "rgba(16,185,129,0.4)" : "rgba(239,68,68,0.4)" }]} testID="card-saldo-disponivel">
             <Text style={s.eyebrowSmall}>SALDO DISPONÍVEL PARA EMPRÉSTIMO</Text>
@@ -527,6 +586,29 @@ export default function Dashboard() {
 }
 
 const s = StyleSheet.create({
+  resumoBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    borderColor: "rgba(245,158,11,0.40)",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginHorizontal: 16,
+    marginBottom: 12,
+  },
+  resumoIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(245,158,11,0.16)",
+  },
+  resumoTitle: { color: colors.warning, fontSize: 12, fontWeight: "800", letterSpacing: 0.5 },
+  resumoBody: { color: colors.textPrimary, fontSize: 13, fontWeight: "700", marginTop: 2 },
+  resumoValor: { fontFamily: "monospace", fontSize: 12, fontWeight: "700" },
   safe: { flex: 1, backgroundColor: colors.bg },
   header: { padding: space.lg, paddingBottom: space.sm },
   eyebrow: { color: colors.primary, fontSize: 11, letterSpacing: 2, fontWeight: "700" },
