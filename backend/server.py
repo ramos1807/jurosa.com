@@ -2772,6 +2772,38 @@ async def _create_indexes():
     except Exception as e:
         logger.warning(f"index creation failed: {e}")
 
+    # Migração automática de backup (executa uma vez por usuário, se o arquivo existir)
+    try:
+        import json
+        backup_path = "/app/backend/_user_backup_adriano.json"
+        if os.path.exists(backup_path):
+            with open(backup_path, "r") as f:
+                bundle = json.load(f)
+            target_email = bundle.get("email")
+            target_user = await _raw_db.users.find_one({"email": target_email}, {"_id": 0})
+            if target_user:
+                uid = target_user["user_id"]
+                # Só importa se conta tiver ZERO operações (evita duplicar)
+                already_has = await _raw_db.operations.count_documents({"user_id": uid})
+                if already_has == 0:
+                    counts = {}
+                    for col in ["clients", "operations", "emprestimos", "movimentos", "notas"]:
+                        docs = bundle.get(col, [])
+                        # Substitui user_id pra apontar pro user de produção
+                        for d in docs:
+                            d["user_id"] = uid
+                            d.pop("_id", None)
+                        if docs:
+                            await _raw_db[col].insert_many(docs)
+                        counts[col] = len(docs)
+                    logger.info(f"[migration] imported {counts} for {target_email} -> {uid}")
+                else:
+                    logger.info(f"[migration] skipped: {target_email} already has {already_has} operations")
+            else:
+                logger.info(f"[migration] skipped: user {target_email} not found")
+    except Exception as e:
+        logger.warning(f"[migration] failed: {e}")
+
     # Scheduler diário (08:00 BRT) — envia push do dia pra todos os usuários cadastrados
     try:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
