@@ -65,9 +65,20 @@ export default function Devedores() {
       return;
     }
     const full = tel.length <= 11 ? `55${tel}` : tel;
-    const msg = encodeURIComponent(
-      `Olá ${it.client_name}, passando para lembrar do saldo em aberto de ${formatBRL(it.total)} (${it.cheques_qtd} cheque(s) + ${it.emp_qtd} empréstimo(s)). Podemos combinar o pagamento? Obrigado!`,
+    const partes: string[] = [];
+    partes.push("*CredFácil*");
+    partes.push("");
+    partes.push(`Olá ${it.client_name}, segue lembrete do seu saldo em aberto:`);
+    partes.push("");
+    partes.push(`Total em aberto: ${formatBRL(it.total)}`);
+    if (it.cheques_qtd) partes.push(`Cheques: ${it.cheques_qtd}`);
+    if (it.emp_qtd) partes.push(`Empréstimos: ${it.emp_qtd}`);
+    partes.push("");
+    partes.push("—");
+    partes.push(
+      '_"Consagre ao Senhor tudo o que você faz, e os seus planos serão bem-sucedidos."_',
     );
+    const msg = encodeURIComponent(partes.join("\n"));
     const url = `https://wa.me/${full}?text=${msg}`;
     try {
       const ok = await Linking.canOpenURL(url);

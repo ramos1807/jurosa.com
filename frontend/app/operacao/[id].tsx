@@ -86,6 +86,34 @@ export default function OperacaoDetalhe() {
     return lines.join("\n");
   };
 
+  // Mensagem simplificada de COBRANÇA via WhatsApp:
+  // — Apenas cheques ainda não recebidos: vencimento + valor original (face)
+  // — Termina com versículo
+  const buildCobrancaWhatsApp = (o: Operacao): string => {
+    const lines: string[] = [];
+    lines.push("*CredFácil*");
+    lines.push("");
+    lines.push(`Olá ${o.client_name || ""}, segue lembrete dos seus cheques:`);
+    lines.push("");
+    const pendentes = (o.cheques || []).filter((c) => !c.recebido);
+    if (pendentes.length === 0) {
+      lines.push("(Nenhum cheque em aberto)");
+    } else {
+      pendentes.forEach((c, i) => {
+        lines.push(`*Cheque ${i + 1}*`);
+        lines.push(`Vencimento: ${isoToBrDate(c.vencimento)}`);
+        lines.push(`Valor: ${formatBRL(c.valor)}`);
+        lines.push("");
+      });
+    }
+    lines.push("—");
+    lines.push(
+      '_"Consagre ao Senhor tudo o que você faz, e os seus planos serão bem-sucedidos."_',
+    );
+    return lines.join("\n").trim();
+  };
+
+
   // HTML formatado para PDF
   const buildReceiptHTML = (o: Operacao): string => {
     const linhasCheques = o.cheques
@@ -172,7 +200,7 @@ export default function OperacaoDetalhe() {
 
   const onShareWhatsApp = async () => {
     if (!op) return;
-    const text = buildReceiptText(op);
+    const text = buildCobrancaWhatsApp(op);
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
     const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
     const msg = encodeURIComponent(text);

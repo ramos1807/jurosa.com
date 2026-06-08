@@ -89,6 +89,26 @@ export default function EmprestimoDetalhe() {
       .filter(Boolean)
       .join("\n");
 
+  // Mensagem simplificada de COBRANÇA via WhatsApp:
+  // — Apenas vencimento + valor original (principal)
+  // — Termina com versículo
+  const buildCobrancaWhatsApp = (e: Emprestimo): string => {
+    const lines: string[] = [];
+    lines.push("*CredFácil*");
+    lines.push("");
+    lines.push(`Olá ${e.client_name || ""}, segue lembrete do seu empréstimo:`);
+    lines.push("");
+    lines.push(`Vencimento: ${isoToBrDate(e.data_vencimento)}`);
+    lines.push(`Valor: ${formatBRL(e.valor_principal)}`);
+    lines.push("");
+    lines.push("—");
+    lines.push(
+      '_"Consagre ao Senhor tudo o que você faz, e os seus planos serão bem-sucedidos."_',
+    );
+    return lines.join("\n").trim();
+  };
+
+
   const buildReciboHTML = (e: Emprestimo): string => {
     const taxaStr = `${e.taxa.toFixed(2).replace(".", ",")}% ${e.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}`;
     const statusColor = e.status === "quitado" ? "#10B981" : "#F59E0B";
@@ -164,7 +184,7 @@ export default function EmprestimoDetalhe() {
 
   const onShareWhatsApp = async () => {
     if (!emp) return;
-    const text = buildRecibo(emp);
+    const text = buildCobrancaWhatsApp(emp);
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
     const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
     const msg = encodeURIComponent(text);
