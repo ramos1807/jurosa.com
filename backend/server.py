@@ -10,6 +10,21 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
 import uuid
 from datetime import datetime, timezone, date, timedelta
+try:
+    from zoneinfo import ZoneInfo
+    TZ_BR = ZoneInfo("America/Sao_Paulo")
+except Exception:  # fallback se tzdata não estiver disponível
+    TZ_BR = timezone(timedelta(hours=-3))
+
+
+def _today_br() -> date:
+    """Retorna a data corrente no fuso de Brasília (UTC-3).
+
+    A 'virada do dia' do app acontece à meia-noite no horário de Brasília,
+    não à meia-noite UTC. Use sempre esta função para comparar vencimentos,
+    calcular dias de atraso e marcar `data` em operações que correspondem
+    ao 'dia de hoje' para o usuário."""
+    return datetime.now(TZ_BR).date()
 
 
 ROOT_DIR = Path(__file__).parent
@@ -269,7 +284,7 @@ def _parse_date(s: str) -> date:
     try:
         return datetime.fromisoformat(s).date() if "T" in s else datetime.strptime(s, "%Y-%m-%d").date()
     except (ValueError, TypeError):
-        return datetime.now(timezone.utc).date()
+        return _today_br()
 
 
 def calcular_juros(valor: float, dias: int, taxa: float, tipo_juros: str, periodo_taxa: str) -> float:
@@ -329,7 +344,7 @@ class CalcRequest(BaseModel):
 
 @protected_router.post("/calc")
 async def calc_preview(req: CalcRequest):
-    base = _parse_date(req.data_operacao) if req.data_operacao else datetime.now(timezone.utc).date()
+    base = _parse_date(req.data_operacao) if req.data_operacao else _today_br()
     cheques_out = []
     total_bruto = 0.0
     total_juros = 0.0
@@ -360,7 +375,7 @@ async def calc_preview(req: CalcRequest):
 
 @protected_router.post("/operations", response_model=Operacao)
 async def create_operation(payload: OperacaoCreate):
-    base = _parse_date(payload.data_operacao) if payload.data_operacao else datetime.now(timezone.utc).date()
+    base = _parse_date(payload.data_operacao) if payload.data_operacao else _today_br()
     enriched: List[Cheque] = []
     total_bruto = 0.0
     total_juros = 0.0
@@ -420,7 +435,7 @@ async def update_operation(op_id: str, payload: OperacaoCreate):
     if not current:
         raise HTTPException(404, "Operação não encontrada")
 
-    base = _parse_date(payload.data_operacao) if payload.data_operacao else _parse_date(current.get("data_operacao") or datetime.now(timezone.utc).date().isoformat())
+    base = _parse_date(payload.data_operacao) if payload.data_operacao else _parse_date(current.get("data_operacao") or _today_br().isoformat())
 
     # Build index de cheques recebidos existentes (preservar estado)
     received_state = {}
@@ -519,7 +534,7 @@ async def receber_cheque(op_id: str, idx: int):
         ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + pendente, 2)
         ch["juros_pendente"] = 0.0
     ch["recebido"] = True
-    ch["data_recebimento"] = datetime.now(timezone.utc).date().isoformat()
+    ch["data_recebimento"] = _today_br().isoformat()
     cheques[idx] = ch
     await db.operations.update_one({"id": op_id}, {"$set": {"cheques": cheques}})
     row["cheques"] = cheques
@@ -543,8 +558,8 @@ async def quitar_cheque_antecipado(op_id: str, idx: int):
     if cheques[idx].get("recebido"):
         raise HTTPException(400, "Cheque já está marcado como recebido")
 
-    base = _parse_date(row.get("data_operacao") or datetime.now(timezone.utc).date().isoformat())
-    today = datetime.now(timezone.utc).date()
+    base = _parse_date(row.get("data_operacao") or _today_br().isoformat())
+    today = _today_br()
     dias_reais = max(1, (today - base).days)  # cobra ao menos 1 dia
 
     valor = float(cheques[idx].get("valor", 0))
@@ -606,7 +621,7 @@ async def devolver_cheque(op_id: str, idx: int):
     # Se foi quitado antecipado, restaura juros pro valor original (do dia da operação até vencimento)
     if ch.get("quitado_antecipado"):
         try:
-            base = _parse_date(row.get("data_operacao") or datetime.now(timezone.utc).date().isoformat())
+            base = _parse_date(row.get("data_operacao") or _today_br().isoformat())
             venc = _parse_date(ch.get("vencimento"))
             dias_original = max(1, (venc - base).days)
             valor = float(ch.get("valor", 0))
@@ -761,7 +776,7 @@ async def receber_juros_cheque(op_id: str, idx: int, valor: Optional[float] = No
     if ch.get("recebido"):
         raise HTTPException(400, "Cheque já recebido por completo")
 
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     start_iso = ch.get("data_juros_inicio") or row.get("data_operacao")
     start = _parse_date(start_iso)
     dias_usados = max(0, (today - start).days)
@@ -834,7 +849,7 @@ async def prorrogar_cheque(op_id: str, idx: int, dias: int = 30, pagar_agora: bo
 
     venc_anterior = _parse_date(ch.get("vencimento"))
     novo_venc = venc_anterior + timedelta(days=dias)
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
 
     if pagar_agora:
         ch["juros_pago"] = round(float(ch.get("juros_pago", 0) or 0) + juros, 2)
@@ -882,7 +897,7 @@ class EmprestimoCalcRequest(BaseModel):
 
 @protected_router.post("/emprestimos/calc")
 async def calc_emprestimo(req: EmprestimoCalcRequest):
-    base = _parse_date(req.data_emprestimo) if req.data_emprestimo else datetime.now(timezone.utc).date()
+    base = _parse_date(req.data_emprestimo) if req.data_emprestimo else _today_br()
     venc = base + timedelta(days=req.prazo_dias)
     juros = calcular_juros(req.valor_principal, req.prazo_dias, req.taxa, req.tipo_juros, req.periodo_taxa)
     return {
@@ -896,7 +911,7 @@ async def calc_emprestimo(req: EmprestimoCalcRequest):
 
 @protected_router.post("/emprestimos", response_model=Emprestimo)
 async def create_emprestimo(payload: EmprestimoCreate):
-    base = _parse_date(payload.data_emprestimo) if payload.data_emprestimo else datetime.now(timezone.utc).date()
+    base = _parse_date(payload.data_emprestimo) if payload.data_emprestimo else _today_br()
     venc = base + timedelta(days=payload.prazo_dias)
     juros = calcular_juros(payload.valor_principal, payload.prazo_dias, payload.taxa, payload.tipo_juros, payload.periodo_taxa)
     e = Emprestimo(
@@ -949,7 +964,7 @@ async def quitar_emprestimo(eid: str):
     if row.get("status") == "quitado":
         raise HTTPException(400, "Empréstimo já quitado")
 
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     principal = float(row.get("valor_principal", 0) or 0)
     taxa = float(row.get("taxa", 0) or 0)
     tipo_juros = row.get("tipo_juros", "simples")
@@ -1037,7 +1052,7 @@ async def amortizar_emprestimo(eid: str, valor: float):
     else:
         novo_principal = round(principal_atual - valor, 2)
 
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     prazo = int(row.get("prazo_dias", 30) or 30)
     taxa = float(row.get("taxa", 0) or 0)
     tipo_juros = row.get("tipo_juros", "simples")
@@ -1123,7 +1138,7 @@ async def amortizar_cheque(op_id: str, idx: int, valor: float):
 
     face_atual = float(ch.get("valor", 0) or 0)
     valor = round(float(valor), 2)
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     novo_face = max(0.0, round(face_atual - valor, 2))
 
     # Snapshot
@@ -1263,7 +1278,7 @@ async def prorrogar_emprestimo(eid: str, dias: int = 30, pagar_agora: bool = Tru
 
     venc_anterior = _parse_date(row.get("data_vencimento"))
     novo_venc = venc_anterior + timedelta(days=dias)
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
 
     # Modelo correto:
     # - SEMPRE acumula juros do novo período em juros_pendente (cliente deve no novo venc)
@@ -1323,7 +1338,7 @@ async def receber_juros_emprestimo(
     if row.get("status") == "quitado":
         raise HTTPException(400, "Empréstimo já quitado")
 
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     inicio = _parse_date(row.get("data_emprestimo"))
     dias_usados = max(0, (today - inicio).days)
     if dias_usados == 0:
@@ -1789,7 +1804,7 @@ async def dividas():
     clients = await db.clients.find({}, {"_id": 0}).to_list(2000)
     tel_by_id = {c["id"]: c.get("telefone", "") for c in clients}
 
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     items = []
     for o in ops:
         for idx, ch in enumerate(o.get("cheques", [])):
@@ -1906,7 +1921,7 @@ class Movimento(BaseModel):
     tipo: Literal["retirada", "despesa", "aporte"]
     valor: float
     descricao: Optional[str] = ""
-    data: str = Field(default_factory=lambda: datetime.now(timezone.utc).date().isoformat())
+    data: str = Field(default_factory=lambda: _today_br().isoformat())
     vencimento: Optional[str] = None  # despesa pode ter vencimento futuro
     pago: bool = True  # despesa pode ser cadastrada como "a pagar"
     data_pagamento: Optional[str] = None
@@ -1943,7 +1958,7 @@ def _add_months(iso_date: str, n: int) -> str:
 @protected_router.post("/movimentos", response_model=Movimento)
 async def create_movimento(payload: MovimentoCreate):
     pago = payload.pago if payload.pago is not None else True
-    base_data = payload.data or datetime.now(timezone.utc).date().isoformat()
+    base_data = payload.data or _today_br().isoformat()
     base_venc = payload.vencimento or base_data
 
     # Modo "fixo" → gera N meses à frente (default 12). "parcelado" → gera N parcelas numeradas.
@@ -1994,7 +2009,7 @@ async def pagar_movimento(mid: str):
     row = await db.movimentos.find_one({"id": mid}, {"_id": 0})
     if not row:
         raise HTTPException(404, "Movimento não encontrado")
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = _today_br().isoformat()
     await db.movimentos.update_one(
         {"id": mid},
         {"$set": {"pago": True, "data_pagamento": today, "data": today}},
@@ -2252,7 +2267,7 @@ async def dashboard():
     cheques_aberto_qtd = 0
     cheques_juros_pago = 0.0
     cheques_juros_pendente = 0.0  # Acumulado via rolagem "pagar no final"
-    today_date = datetime.now(timezone.utc).date()
+    today_date = _today_br()
     # Cheques: modelo novo NÃO calcula mora diária. Mora pendente = juros_pendente acumulado.
     cheques_juros_atraso = 0.0
     emp_juros_atraso = 0.0
@@ -2553,7 +2568,7 @@ async def send_push(recipients: List[str], data: dict, idempotency_key: Optional
 @protected_router.post("/notify-due")
 async def notify_due(user_id: str):
     """Envia notificações para o usuário sobre cheques/empréstimos vencendo hoje ou amanhã."""
-    today = datetime.now(timezone.utc).date()
+    today = _today_br()
     tomorrow = today + timedelta(days=1)
     ops = await db.operations.find({}, {"_id": 0}).to_list(5000)
     emps = await db.emprestimos.find({}, {"_id": 0}).to_list(5000)
