@@ -253,14 +253,6 @@ export default function DespesasScreen() {
     .filter((i) => i.pago)
     .reduce((s, i) => s + i.valor, 0);
 
-  // Totais globais (todas despesas, todos os meses)
-  const totalAPagar = list
-    .filter((m) => !m.pago)
-    .reduce((s, m) => s + m.valor, 0);
-  const totalPagas = list
-    .filter((m) => m.pago)
-    .reduce((s, m) => s + m.valor, 0);
-
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.topBar}>
@@ -277,31 +269,7 @@ export default function DespesasScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Resumo geral */}
-      <View style={styles.summary}>
-        <View
-          style={[styles.summaryCard, { borderColor: "rgba(245,158,11,0.4)" }]}
-        >
-          <Text style={styles.summaryLabel}>A PAGAR</Text>
-          <Text style={[styles.summaryValue, { color: colors.warning }]}>
-            {formatBRL(totalAPagar)}
-          </Text>
-          <Text style={styles.summaryMeta}>
-            {list.filter((m) => !m.pago).length} pendente(s)
-          </Text>
-        </View>
-        <View
-          style={[styles.summaryCard, { borderColor: "rgba(16,185,129,0.4)" }]}
-        >
-          <Text style={styles.summaryLabel}>PAGAS</Text>
-          <Text style={[styles.summaryValue, { color: colors.primary }]}>
-            {formatBRL(totalPagas)}
-          </Text>
-          <Text style={styles.summaryMeta}>
-            {list.filter((m) => m.pago).length} despesa(s)
-          </Text>
-        </View>
-      </View>
+      {/* Resumo geral REMOVIDO — só fica o navegador de mês */}
 
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
