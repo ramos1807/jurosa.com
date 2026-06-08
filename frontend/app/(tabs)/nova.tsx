@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 
@@ -46,6 +46,65 @@ export default function NovaOperacao() {
   const [tipo, setTipo] = useState<"escolher" | "cheque">(
     params.tipo === "cheque" ? "cheque" : "escolher",
   );
+  const [autoRestore, setAutoRestore] = useState(false);
+  const [draftInfo, setDraftInfo] = useState<{
+    cliente: string;
+    qtdCheques: number;
+    valorTotal: number;
+    savedAt: string;
+  } | null>(null);
+
+  const DRAFT_KEY = "nova_cheque_draft_v1";
+
+  const loadDraftInfo = useCallback(async () => {
+    const raw = await storage.getItem(DRAFT_KEY, "");
+    if (!raw || typeof raw !== "string") {
+      setDraftInfo(null);
+      return;
+    }
+    let d: any = null;
+    try {
+      d = JSON.parse(raw);
+    } catch {
+      await storage.removeItem(DRAFT_KEY);
+      setDraftInfo(null);
+      return;
+    }
+    if (!d || d.dia !== todayISO()) {
+      await storage.removeItem(DRAFT_KEY);
+      setDraftInfo(null);
+      return;
+    }
+    const cheques = Array.isArray(d.cheques) ? d.cheques : [];
+    const valorTotal = cheques.reduce((s: number, c: any) => s + (parseBRL(c?.valorText || "") || 0), 0);
+    setDraftInfo({
+      cliente: d.clienteNome || "(sem cliente)",
+      qtdCheques: cheques.length,
+      valorTotal,
+      savedAt: d.savedAt || "",
+    });
+  }, []);
+
+  // recarrega o rascunho ao voltar pra escolher
+  useFocusEffect(
+    useCallback(() => {
+      if (tipo === "escolher") loadDraftInfo();
+    }, [tipo, loadDraftInfo]),
+  );
+
+  const discardDraft = () => {
+    Alert.alert("Descartar rascunho?", "O rascunho de hoje será apagado.", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Descartar",
+        style: "destructive",
+        onPress: async () => {
+          await storage.removeItem(DRAFT_KEY);
+          setDraftInfo(null);
+        },
+      },
+    ]);
+  };
 
   if (tipo === "escolher") {
     return (
@@ -55,7 +114,10 @@ export default function NovaOperacao() {
           <Text style={styles.chooserSubtitle}>Escolha o tipo de operação</Text>
           <TouchableOpacity
             style={styles.choiceCard}
-            onPress={() => setTipo("cheque")}
+            onPress={() => {
+              setAutoRestore(false);
+              setTipo("cheque");
+            }}
             testID="choose-cheque"
           >
             <View style={styles.choiceIcon}>
@@ -81,15 +143,67 @@ export default function NovaOperacao() {
             </View>
             <Ionicons name="chevron-forward" size={22} color={colors.textTertiary} />
           </TouchableOpacity>
+
+          {/* Rascunho do dia (apaga sozinho às 00:00) */}
+          {draftInfo && (
+            <View style={styles.draftRow}>
+              <TouchableOpacity
+                style={styles.draftCard}
+                onPress={() => {
+                  setAutoRestore(true);
+                  setTipo("cheque");
+                }}
+                activeOpacity={0.85}
+                testID="draft-card"
+              >
+                <View style={styles.draftIcon}>
+                  <Ionicons name="bookmark" size={22} color={colors.warning} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.draftCardTitle}>Rascunho de hoje</Text>
+                  <Text style={styles.draftCardMeta}>
+                    {draftInfo.cliente}
+                    {draftInfo.qtdCheques > 0
+                      ? ` · ${draftInfo.qtdCheques} cheque${draftInfo.qtdCheques > 1 ? "s" : ""}`
+                      : ""}
+                  </Text>
+                  {draftInfo.valorTotal > 0 && (
+                    <Text style={styles.draftCardValor}>
+                      Total: {formatBRL(draftInfo.valorTotal)}
+                    </Text>
+                  )}
+                  <Text style={styles.draftCardHint}>
+                    Toque para continuar · expira às 00:00
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={22} color={colors.warning} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={discardDraft}
+                style={styles.draftDeleteBtn}
+                testID="draft-discard"
+              >
+                <Ionicons name="close-circle" size={26} color={colors.textTertiary} />
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </SafeAreaView>
     );
   }
 
-  return <ChequeForm onBack={() => setTipo("escolher")} />;
+  return (
+    <ChequeForm
+      onBack={() => {
+        setAutoRestore(false);
+        setTipo("escolher");
+      }}
+      autoRestore={autoRestore}
+    />
+  );
 }
 
-function ChequeForm({ onBack }: { onBack: () => void }) {
+function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoRestore?: boolean }) {
   const router = useRouter();
 
   const DRAFT_KEY = "nova_cheque_draft_v1";
@@ -136,8 +250,9 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
     return false;
   }, [clienteId, clienteNome, taxaText, despesaText, observacoes, cheques]);
 
-  // Restaura rascunho do dia (se existir) ao montar
+  // Restaura rascunho do dia (silenciosamente, só se autoRestore=true vindo do card)
   useEffect(() => {
+    if (!autoRestore) return;
     (async () => {
       const raw = await storage.getItem(DRAFT_KEY, "");
       if (!raw || typeof raw !== "string") return;
@@ -152,40 +267,20 @@ function ChequeForm({ onBack }: { onBack: () => void }) {
         if (draft) await storage.removeItem(DRAFT_KEY);
         return;
       }
-      // Pergunta se quer restaurar
-      Alert.alert(
-        "Rascunho de hoje",
-        `Você tem uma operação em rascunho de ${draft.clienteNome || "cliente"}. Deseja restaurar?`,
-        [
-          {
-            text: "Descartar",
-            style: "destructive",
-            onPress: async () => {
-              await storage.removeItem(DRAFT_KEY);
-              setHasDraft(false);
-            },
-          },
-          {
-            text: "Restaurar",
-            onPress: () => {
-              setTipoJuros(draft.tipoJuros || "simples");
-              setPeriodoTaxa(draft.periodoTaxa || "mensal");
-              setTaxaText(draft.taxaText || "");
-              setDataOperacaoText(draft.dataOperacaoText || isoToBrDate(todayISO()));
-              setDespesaText(draft.despesaText || "");
-              setObservacoes(draft.observacoes || "");
-              setObsCliente(draft.obsCliente || "");
-              setClienteNome(draft.clienteNome || "");
-              setClienteId(draft.clienteId || null);
-              setCheques(draft.cheques?.length ? draft.cheques : [emptyCheque()]);
-              setHasDraft(true);
-            },
-          },
-        ],
-      );
+      setTipoJuros(draft.tipoJuros || "simples");
+      setPeriodoTaxa(draft.periodoTaxa || "mensal");
+      setTaxaText(draft.taxaText || "");
+      setDataOperacaoText(draft.dataOperacaoText || isoToBrDate(todayISO()));
+      setDespesaText(draft.despesaText || "");
+      setObservacoes(draft.observacoes || "");
+      setObsCliente(draft.obsCliente || "");
+      setClienteNome(draft.clienteNome || "");
+      setClienteId(draft.clienteId || null);
+      setCheques(draft.cheques?.length ? draft.cheques : [emptyCheque()]);
+      setHasDraft(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [autoRestore]);
 
   const saveAsDraft = async () => {
     if (!isFormDirty()) {
@@ -1015,6 +1110,57 @@ const styles = StyleSheet.create({
   },
   choiceTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },
   choiceDesc: { color: colors.textTertiary, fontSize: 12, marginTop: 2 },
+  draftRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 16,
+  },
+  draftCard: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    borderColor: "rgba(245,158,11,0.45)",
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: space.md,
+  },
+  draftIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(245,158,11,0.15)",
+  },
+  draftCardTitle: {
+    color: colors.warning,
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: 0.3,
+  },
+  draftCardMeta: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 2,
+  },
+  draftCardValor: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontFamily: "monospace",
+    marginTop: 2,
+  },
+  draftCardHint: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    marginTop: 4,
+  },
+  draftDeleteBtn: {
+    padding: 6,
+  },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: space.md },
   backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center", marginLeft: -8 },
   scroll: { padding: space.lg, paddingBottom: 0 },
