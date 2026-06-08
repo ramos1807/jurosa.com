@@ -66,7 +66,7 @@ export default function EmprestimoDetalhe() {
 
   const buildRecibo = (e: Emprestimo) =>
     [
-      "*CredFácil*",
+      "*Juro.SA*",
       "Recibo de Empréstimo",
       "",
       `Cliente: ${e.client_name || "—"}`,
@@ -108,7 +108,7 @@ export default function EmprestimoDetalhe() {
     const juros30 = _juros30dias(e);
     const valorPagar = (e.valor_principal || 0) + juros30;
     const lines: string[] = [];
-    lines.push("*CredFácil*");
+    lines.push("*Juro.SA*");
     lines.push("");
     lines.push(`Olá ${e.client_name || ""}, segue lembrete do seu empréstimo:`);
     lines.push("");
@@ -132,7 +132,7 @@ export default function EmprestimoDetalhe() {
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
-<title>Recibo CredFácil</title>
+<title>Recibo Juro.SA</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
@@ -156,7 +156,7 @@ export default function EmprestimoDetalhe() {
 </head>
 <body>
   <div class="brand">
-    <h1>CredFácil</h1>
+    <h1>Juro.SA</h1>
     <p>Recibo de Empréstimo · <span class="badge">${e.status.toUpperCase()}</span></p>
   </div>
 

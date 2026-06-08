@@ -115,7 +115,7 @@ export default function PlanoScreen() {
 
   const compartilhar = async () => {
     if (!payment) return;
-    const txt = `*Pagamento CredFácil*\n\nValor: ${formatBRL(payment.valor)}\n\nPix Copia-e-Cola:\n${payment.pix_brcode}\n\nBeneficiário: ${payment.pix_nome}\nChave: ${payment.pix_chave}`;
+    const txt = `*Pagamento Juro.SA*\n\nValor: ${formatBRL(payment.valor)}\n\nPix Copia-e-Cola:\n${payment.pix_brcode}\n\nBeneficiário: ${payment.pix_nome}\nChave: ${payment.pix_chave}`;
     try { await Share.share({ message: txt }); } catch {}
   };
 

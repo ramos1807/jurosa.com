@@ -112,7 +112,7 @@ export default function AuthScreen() {
         >
           <View style={s.brand}>
             <Image
-              source={require("../assets/images/credfacil-logo.png")}
+              source={require("../assets/images/jurosa-logo.png")}
               style={s.logoImg}
               resizeMode="contain"
             />
@@ -242,7 +242,7 @@ export default function AuthScreen() {
             Ao continuar você concorda com nossos{" "}
             <Text
               style={{ color: colors.primary }}
-              onPress={() => Linking.openURL("https://credfacil.app/termos")}
+              onPress={() => Linking.openURL("https://juro.sa/termos")}
             >
               Termos
             </Text>{" "}

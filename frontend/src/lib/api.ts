@@ -1,4 +1,4 @@
-// Thin API wrapper for the CredFácil backend.
+// Thin API wrapper for the Juro.SA backend.
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 

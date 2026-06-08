@@ -129,7 +129,7 @@ export default function Dashboard() {
         <View style={s.header}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <View style={{ flex: 1 }}>
-              <Text style={s.eyebrow}>CREDFÁCIL · PAINEL</Text>
+              <Text style={s.eyebrow}>JURO.SA · PAINEL</Text>
               <Text style={s.h1}>Painel</Text>
               {user && (
                 <Text style={{ color: user.is_admin ? colors.warning : colors.textTertiary, fontSize: 12, marginTop: 2, fontWeight: user.is_admin ? "700" : "400" as any }} numberOfLines={1}>
