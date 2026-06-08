@@ -514,7 +514,7 @@ export default function DespesasScreen() {
                       >
                         <Ionicons
                           name={item.pago ? "refresh" : "checkmark-circle"}
-                          size={14}
+                          size={16}
                           color={item.pago ? colors.textPrimary : "#0a0a0a"}
                         />
                         <Text
@@ -535,7 +535,7 @@ export default function DespesasScreen() {
                         style={styles.apagarBtn}
                         testID={`apagar-${item.id}`}
                       >
-                        <Ionicons name="trash" size={14} color="#fff" />
+                        <Ionicons name="trash" size={16} color="#fff" />
                         <Text style={styles.apagarText}>Apagar</Text>
                       </TouchableOpacity>
                     </View>
@@ -959,22 +959,22 @@ const styles = StyleSheet.create({
   actionBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: radius.pill,
   },
-  actionText: { fontSize: 11, fontWeight: "700" },
+  actionText: { fontSize: 13, fontWeight: "700" },
   apagarBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: radius.pill,
     backgroundColor: colors.danger,
   },
-  apagarText: { color: "#fff", fontSize: 11, fontWeight: "700" },
+  apagarText: { color: "#fff", fontSize: 13, fontWeight: "700" },
   pagoBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -1053,18 +1053,18 @@ const styles = StyleSheet.create({
   monthArrow: { padding: 6 },
   monthLabel: {
     color: colors.textPrimary,
-    fontSize: 16,
+    fontSize: 22,
     fontWeight: "800",
     textTransform: "capitalize",
   },
   monthSubRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginTop: 4,
+    gap: 8,
+    marginTop: 6,
   },
   monthSub: {
-    fontSize: 11,
+    fontSize: 15,
     fontFamily: "monospace",
     fontWeight: "700",
   },
