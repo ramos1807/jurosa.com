@@ -86,8 +86,27 @@ export default function OperacaoDetalhe() {
     return lines.join("\n");
   };
 
+  // Calcula a MORA (juros do dia × dias de atraso) sobre o face value do cheque,
+  // usando a mesma fórmula da operação (taxa, periodo, tipo de juros).
+  // Retorna 0 se o cheque ainda não venceu.
+  const _moraDoCheque = (o: Operacao, c: Operacao["cheques"][number], hoje: Date): number => {
+    if (!c?.vencimento) return 0;
+    const venc = new Date(`${c.vencimento}T00:00:00`);
+    const dias = Math.floor((hoje.getTime() - venc.getTime()) / 86400000);
+    if (dias <= 0) return 0;
+    const P = c.valor || 0;
+    const tx = (o.taxa || 0) / 100;
+    // converte para "períodos" baseado na taxa
+    const t = o.periodo_taxa === "mensal" ? dias / 30 : dias;
+    if (o.tipo_juros === "composto") {
+      return Math.round(P * (Math.pow(1 + tx, t) - 1) * 100) / 100;
+    }
+    return Math.round(P * tx * t * 100) / 100;
+  };
+
   // Mensagem simplificada de COBRANÇA via WhatsApp:
-  // — Apenas cheques ainda não recebidos: vencimento + valor original (face)
+  // — Cheques VENCIDOS primeiro (com dias de atraso + juros do dia + valor + total a pagar)
+  // — Depois "A VENCER" com vencimento + valor original
   // — Termina com versículo
   const buildCobrancaWhatsApp = (o: Operacao): string => {
     const lines: string[] = [];
@@ -95,17 +114,53 @@ export default function OperacaoDetalhe() {
     lines.push("");
     lines.push(`Olá ${o.client_name || ""}, segue lembrete dos seus cheques:`);
     lines.push("");
+
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
     const pendentes = (o.cheques || []).filter((c) => !c.recebido);
     if (pendentes.length === 0) {
       lines.push("(Nenhum cheque em aberto)");
     } else {
-      pendentes.forEach((c, i) => {
-        lines.push(`*Cheque ${i + 1}*`);
+      const vencidos: typeof pendentes = [];
+      const aVencer: typeof pendentes = [];
+      pendentes.forEach((c) => {
+        const venc = new Date(`${c.vencimento}T00:00:00`);
+        const dias = Math.floor((hoje.getTime() - venc.getTime()) / 86400000);
+        if (dias > 0) vencidos.push(c);
+        else aVencer.push(c);
+      });
+
+      // VENCIDOS (mostra mora)
+      let idx = 0;
+      vencidos.forEach((c) => {
+        idx += 1;
+        const venc = new Date(`${c.vencimento}T00:00:00`);
+        const dias = Math.floor((hoje.getTime() - venc.getTime()) / 86400000);
+        const mora = _moraDoCheque(o, c, hoje);
+        const total = (c.valor || 0) + mora;
+        lines.push(`*Cheque ${idx}*`);
         lines.push(`Vencimento: ${isoToBrDate(c.vencimento)}`);
-        lines.push(`Valor: ${formatBRL(c.valor)}`);
+        lines.push(`ATRASO ${dias} DIAS ${formatBRL(mora)}`);
+        lines.push(`Valor: ${formatBRL(c.valor || 0)}  →  ${formatBRL(total)}`);
         lines.push("");
       });
+
+      // A VENCER
+      if (aVencer.length > 0) {
+        if (vencidos.length > 0) {
+          lines.push("*A VENCER*");
+          lines.push("");
+        }
+        aVencer.forEach((c) => {
+          idx += 1;
+          lines.push(`*Cheque ${idx}*`);
+          lines.push(`Vencimento: ${isoToBrDate(c.vencimento)}`);
+          lines.push(`Valor: ${formatBRL(c.valor || 0)}`);
+          lines.push("");
+        });
+      }
     }
+
     lines.push("—");
     lines.push(
       '_"Consagre ao Senhor tudo o que você faz, e os seus planos serão bem-sucedidos."_',
