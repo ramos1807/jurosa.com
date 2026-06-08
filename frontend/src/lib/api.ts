@@ -157,6 +157,12 @@ export const api = {
     }).then(handle),
   deleteClient: (id: string) =>
     afetch(url(`/clients/${id}`), { method: "DELETE" }).then(handle),
+  updateClient: (id: string, body: { nome?: string; cpf?: string; telefone?: string }) =>
+    afetch(url(`/clients/${id}`), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(handle),
 
   // operations (troca de cheques)
   listOperations: (): Promise<Operacao[]> => afetch(url("/operations")).then(handle),

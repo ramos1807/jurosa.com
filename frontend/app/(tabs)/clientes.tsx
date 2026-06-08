@@ -25,6 +25,7 @@ export default function Clientes() {
   const [clientes, setClientes] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [cpf, setCpf] = useState("");
   const [telefone, setTelefone] = useState("");
@@ -47,18 +48,43 @@ export default function Clientes() {
     }, [load]),
   );
 
-  const addClient = async () => {
+  const resetForm = () => {
+    setNome("");
+    setCpf("");
+    setTelefone("");
+    setEditingId(null);
+  };
+
+  const closeModal = () => {
+    setShowAdd(false);
+    resetForm();
+  };
+
+  const openEdit = (c: Client) => {
+    setEditingId(c.id);
+    setNome(c.nome || "");
+    setCpf(c.cpf || "");
+    setTelefone(c.telefone || "");
+    setShowAdd(true);
+  };
+
+  const saveClient = async () => {
     if (!nome.trim()) {
       Alert.alert("Atenção", "Informe o nome do cliente.");
       return;
     }
     setSaving(true);
     try {
-      await api.createClient({ nome: nome.trim(), cpf, telefone });
-      setNome("");
-      setCpf("");
-      setTelefone("");
-      setShowAdd(false);
+      if (editingId) {
+        await api.updateClient(editingId, {
+          nome: nome.trim(),
+          cpf,
+          telefone,
+        });
+      } else {
+        await api.createClient({ nome: nome.trim(), cpf, telefone });
+      }
+      closeModal();
       await load();
     } catch (e: any) {
       Alert.alert("Erro", e?.message ?? "Falha");
@@ -136,7 +162,10 @@ export default function Clientes() {
         </View>
         <TouchableOpacity
           style={styles.addFab}
-          onPress={() => setShowAdd(true)}
+          onPress={() => {
+            resetForm();
+            setShowAdd(true);
+          }}
           testID="btn-add-cliente"
         >
           <Ionicons name="add" size={22} color="#0a0a0a" />
@@ -168,31 +197,46 @@ export default function Clientes() {
                 {item.cpf || "—"} {item.telefone ? ` · ${item.telefone}` : ""}
               </Text>
             </View>
-            <TouchableOpacity onPress={() => deleteClient(item)} testID={`del-cliente-${item.id}`}>
-              <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
+            <TouchableOpacity
+              onPress={() => openEdit(item)}
+              style={styles.iconAction}
+              testID={`edit-cliente-${item.id}`}
+            >
+              <Ionicons name="create-outline" size={18} color={colors.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => deleteClient(item)}
+              style={styles.iconAction}
+              testID={`del-cliente-${item.id}`}
+            >
+              <Ionicons name="trash-outline" size={18} color={colors.danger} />
             </TouchableOpacity>
           </View>
         )}
       />
 
-      <Modal visible={showAdd} animationType="slide" transparent onRequestClose={() => setShowAdd(false)}>
+      <Modal visible={showAdd} animationType="slide" transparent onRequestClose={closeModal}>
         <KeyboardAvoidingView
           style={styles.modalBg}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <TouchableOpacity style={styles.modalBackdrop} onPress={() => setShowAdd(false)} />
+          <TouchableOpacity style={styles.modalBackdrop} onPress={closeModal} />
           <View style={styles.modalSheet}>
             <View style={styles.dragHandle} />
-            <Text style={styles.modalTitle}>Novo Cliente</Text>
+            <Text style={styles.modalTitle}>
+              {editingId ? "Editar Cliente" : "Novo Cliente"}
+            </Text>
 
-            <TouchableOpacity
-              style={styles.importBtn}
-              onPress={importFromContacts}
-              testID="modal-import-agenda"
-            >
-              <Ionicons name="people-circle-outline" size={18} color={colors.primary} />
-              <Text style={styles.importBtnText}>Importar da agenda do celular</Text>
-            </TouchableOpacity>
+            {!editingId && (
+              <TouchableOpacity
+                style={styles.importBtn}
+                onPress={importFromContacts}
+                testID="modal-import-agenda"
+              >
+                <Ionicons name="people-circle-outline" size={18} color={colors.primary} />
+                <Text style={styles.importBtnText}>Importar da agenda do celular</Text>
+              </TouchableOpacity>
+            )}
 
             <Text style={styles.fieldLabel}>Nome*</Text>
             <TextInput
@@ -229,10 +273,12 @@ export default function Clientes() {
             <TouchableOpacity
               style={[styles.saveBtn, saving && { opacity: 0.6 }]}
               disabled={saving}
-              onPress={addClient}
+              onPress={saveClient}
               testID="modal-cliente-salvar"
             >
-              <Text style={styles.saveBtnText}>Salvar</Text>
+              <Text style={styles.saveBtnText}>
+                {editingId ? "Salvar alterações" : "Salvar"}
+              </Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
@@ -280,6 +326,14 @@ const styles = StyleSheet.create({
     borderColor: "rgba(16,185,129,0.25)",
   },
   avatarText: { color: colors.primary, fontSize: 16, fontWeight: "700" },
+  iconAction: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 18,
+    backgroundColor: colors.bg,
+  },
   cardName: { color: colors.textPrimary, fontSize: 15, fontWeight: "600" },
   cardMeta: { color: colors.textTertiary, fontSize: 12, fontFamily: "monospace", marginTop: 2 },
   empty: { alignItems: "center", marginTop: 80, gap: 8 },

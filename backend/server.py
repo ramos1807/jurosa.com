@@ -333,6 +333,40 @@ async def delete_client(client_id: str):
     return {"ok": True}
 
 
+class ClientUpdate(BaseModel):
+    nome: Optional[str] = None
+    cpf: Optional[str] = None
+    telefone: Optional[str] = None
+
+
+@protected_router.patch("/clients/{client_id}", response_model=Client)
+async def update_client(client_id: str, payload: ClientUpdate):
+    cur = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    if not cur:
+        raise HTTPException(404, "Cliente não encontrado")
+    updates: dict = {}
+    if payload.nome is not None and payload.nome.strip():
+        updates["nome"] = payload.nome.strip()
+    if payload.cpf is not None:
+        updates["cpf"] = payload.cpf
+    if payload.telefone is not None:
+        updates["telefone"] = payload.telefone
+    if updates:
+        await db.clients.update_one({"id": client_id}, {"$set": updates})
+        # Propaga client_name pra operacoes/emprestimos existentes
+        if "nome" in updates:
+            await db.operations.update_many(
+                {"client_id": client_id},
+                {"$set": {"client_name": updates["nome"]}},
+            )
+            await db.emprestimos.update_many(
+                {"client_id": client_id},
+                {"$set": {"client_name": updates["nome"]}},
+            )
+    new = await db.clients.find_one({"id": client_id}, {"_id": 0})
+    return Client(**new)
+
+
 # Operações (Troca de Cheques)
 class CalcRequest(BaseModel):
     cheques: List[Cheque]
