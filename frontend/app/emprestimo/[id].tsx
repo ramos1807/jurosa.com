@@ -90,16 +90,31 @@ export default function EmprestimoDetalhe() {
       .join("\n");
 
   // Mensagem simplificada de COBRANÇA via WhatsApp:
-  // — Apenas vencimento + valor original (principal)
+  // — Vencimento + Juros de 30 dias + Valor A Pagar (principal + juros 30d)
+  // — Mesmo se o empréstimo estiver vencido, mostra o juros de 30 dias (não de mora)
   // — Termina com versículo
+  const _juros30dias = (e: Emprestimo): number => {
+    const P = e.valor_principal || 0;
+    const tx = (e.taxa || 0) / 100;
+    // t = quantidade de períodos em 30 dias
+    const t = e.periodo_taxa === "mensal" ? 1 : 30;
+    if (e.tipo_juros === "composto") {
+      return Math.round(P * (Math.pow(1 + tx, t) - 1) * 100) / 100;
+    }
+    return Math.round(P * tx * t * 100) / 100;
+  };
+
   const buildCobrancaWhatsApp = (e: Emprestimo): string => {
+    const juros30 = _juros30dias(e);
+    const valorPagar = (e.valor_principal || 0) + juros30;
     const lines: string[] = [];
     lines.push("*CredFácil*");
     lines.push("");
     lines.push(`Olá ${e.client_name || ""}, segue lembrete do seu empréstimo:`);
     lines.push("");
     lines.push(`Vencimento: ${isoToBrDate(e.data_vencimento)}`);
-    lines.push(`Valor: ${formatBRL(e.valor_principal)}`);
+    lines.push(`JUROS ${formatBRL(juros30)}`);
+    lines.push(`Valor A PAGAR: ${formatBRL(valorPagar)}`);
     lines.push("");
     lines.push("—");
     lines.push(
