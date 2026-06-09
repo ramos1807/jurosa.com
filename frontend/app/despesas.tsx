@@ -562,7 +562,13 @@ export default function DespesasScreen() {
             }}
             onPress={() => setShowAdd(false)}
           />
-          <View style={styles.sheet}>
+          <KeyboardAwareScrollView
+            style={styles.sheet}
+            contentContainerStyle={{ paddingBottom: 24 }}
+            bottomOffset={20}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.drag} />
             <Text style={styles.sheetTitle}>Nova despesa</Text>
 
@@ -717,7 +723,7 @@ export default function DespesasScreen() {
                 <Text style={styles.saveBtnText}>Salvar</Text>
               )}
             </TouchableOpacity>
-          </View>
+          </KeyboardAwareScrollView>
         </View>
       </Modal>
 
