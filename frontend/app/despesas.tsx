@@ -563,8 +563,8 @@ export default function DespesasScreen() {
             onPress={() => setShowAdd(false)}
           />
           <KeyboardAwareScrollView
-            style={styles.sheet}
-            contentContainerStyle={{ paddingBottom: 24 }}
+            style={[styles.sheet, { maxHeight: "90%" }]}
+            contentContainerStyle={{ padding: space.xl, paddingBottom: space.xxl }}
             bottomOffset={20}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
