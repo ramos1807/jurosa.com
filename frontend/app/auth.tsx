@@ -13,6 +13,7 @@ import {
   Alert,
   Linking,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as WebBrowser from "expo-web-browser";
@@ -102,10 +103,7 @@ export default function AuthScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+      <View style={{ flex: 1, justifyContent: "flex-end" }}>
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, padding: space.xl, justifyContent: "center" }}
           keyboardShouldPersistTaps="handled"
@@ -249,7 +247,7 @@ export default function AuthScreen() {
             e Política de Privacidade.
           </Text>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

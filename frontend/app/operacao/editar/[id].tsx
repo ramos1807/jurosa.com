@@ -11,6 +11,7 @@ import {
   Alert,
   ActivityIndicator,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -196,7 +197,7 @@ export default function EditarOperacao() {
         <View style={{ width: 40 }} />
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={{ flex: 1, justifyContent: "flex-end" }}>
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
           {/* Cliente */}
           <View style={s.card}>
@@ -333,7 +334,7 @@ export default function EditarOperacao() {
             ℹ️ Juros serão recalculados automaticamente conforme nova taxa e datas. Cheques já recebidos preservam seu status quando o número/banco/valor permanecem iguais.
           </Text>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

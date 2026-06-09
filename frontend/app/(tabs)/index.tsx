@@ -13,6 +13,7 @@ import {
   Platform,
   Alert,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -541,7 +542,7 @@ export default function Dashboard() {
 
       {/* Modal de movimento */}
       <Modal visible={!!showMov} animationType="slide" transparent onRequestClose={() => setShowMov(null)}>
-        <KeyboardAvoidingView style={s.modalBg} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={s.backdrop} onPress={() => setShowMov(null)} />
           <View style={s.sheet}>
             <View style={s.drag} />
@@ -579,7 +580,7 @@ export default function Dashboard() {
               {movSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={s.saveBtnText}>Confirmar</Text>}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );

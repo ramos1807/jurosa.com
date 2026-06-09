@@ -14,6 +14,7 @@ import {
   TextInput,
   Linking,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -696,7 +697,7 @@ export default function EmprestimoDetalhe() {
       </ScrollView>
 
       <Modal visible={showEdit} animationType="slide" transparent onRequestClose={() => setShowEdit(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowEdit(false)} />
           <View style={styles.editSheet}>
             <View style={styles.drag} />
@@ -733,12 +734,12 @@ export default function EmprestimoDetalhe() {
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Modal de prorrogação (rolagem +15 / +30) */}
       <Modal visible={showProrrog} animationType="slide" transparent onRequestClose={() => setShowProrrog(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowProrrog(false)} />
           <View style={styles.editSheet}>
             <View style={styles.editDrag} />
@@ -813,12 +814,12 @@ export default function EmprestimoDetalhe() {
               {prorrogSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar prorrogação</Text>}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Modal de amortização do capital */}
       <Modal visible={showAmort} animationType="slide" transparent onRequestClose={() => setShowAmort(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowAmort(false)} />
           <View style={styles.editSheet}>
             <View style={styles.editDrag} />
@@ -879,7 +880,7 @@ export default function EmprestimoDetalhe() {
               {amortSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar amortização</Text>}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );

@@ -12,6 +12,7 @@ import {
   Platform,
   Linking,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -216,10 +217,7 @@ export default function Clientes() {
       />
 
       <Modal visible={showAdd} animationType="slide" transparent onRequestClose={closeModal}>
-        <KeyboardAvoidingView
-          style={styles.modalBg}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={styles.modalBackdrop} onPress={closeModal} />
           <View style={styles.modalSheet}>
             <View style={styles.dragHandle} />
@@ -281,7 +279,7 @@ export default function Clientes() {
               </Text>
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );

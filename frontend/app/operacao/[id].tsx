@@ -14,6 +14,7 @@ import {
   KeyboardAvoidingView,
   TextInput,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -798,7 +799,7 @@ export default function OperacaoDetalhe() {
 
       {/* Modal de prorrogação (rolagem +15 / +30) */}
       <Modal visible={showProrrog} animationType="slide" transparent onRequestClose={() => setShowProrrog(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowProrrog(false)} />
           <View style={styles.recSheet}>
             <View style={styles.recDrag} />
@@ -876,12 +877,12 @@ export default function OperacaoDetalhe() {
               {prorrogSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.recBtnText}>Confirmar prorrogação</Text>}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Modal de amortização do cheque */}
       <Modal visible={showAmort} animationType="slide" transparent onRequestClose={() => setShowAmort(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, justifyContent: "flex-end" }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowAmort(false)} />
           <View style={styles.recSheet}>
             <View style={styles.recDrag} />
@@ -946,7 +947,7 @@ export default function OperacaoDetalhe() {
               {amortSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.recBtnText}>Confirmar amortização</Text>}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );

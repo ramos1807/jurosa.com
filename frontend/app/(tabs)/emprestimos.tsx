@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   FlatList,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -293,7 +294,7 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <View style={{ flex: 1, justifyContent: "flex-end" }}>
       <View style={styles.formHeader}>
         <TouchableOpacity onPress={onCancel} testID="emp-cancel">
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
@@ -537,7 +538,7 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
           )}
         </TouchableOpacity>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
