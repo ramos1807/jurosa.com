@@ -2,6 +2,7 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useEffect } from "react";
 import { Platform, View, ActivityIndicator } from "react-native";
 
@@ -126,8 +127,10 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
 
   return (
-    <AuthProvider>
-      <RootStackGuard />
-    </AuthProvider>
+    <KeyboardProvider>
+      <AuthProvider>
+        <RootStackGuard />
+      </AuthProvider>
+    </KeyboardProvider>
   );
 }

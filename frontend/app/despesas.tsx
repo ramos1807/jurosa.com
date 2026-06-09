@@ -7,12 +7,12 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   Alert,
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -554,10 +554,7 @@ export default function DespesasScreen() {
         transparent
         onRequestClose={() => setShowAdd(false)}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1, justifyContent: "flex-end" }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity
             style={{
               ...StyleSheet.absoluteFillObject,
@@ -721,7 +718,7 @@ export default function DespesasScreen() {
               )}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Modal: editar valor */}
@@ -731,10 +728,7 @@ export default function DespesasScreen() {
         transparent
         onRequestClose={() => setEditing(null)}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1, justifyContent: "flex-end" }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity
             style={{
               ...StyleSheet.absoluteFillObject,
@@ -777,7 +771,7 @@ export default function DespesasScreen() {
               )}
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
       {/* Modal: confirmar exclusão (com suporte a séries) */}
       <Modal

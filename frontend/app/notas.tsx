@@ -7,12 +7,12 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   Alert,
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -332,10 +332,7 @@ export default function NotasScreen() {
         transparent
         onRequestClose={close}
       >
-        <KeyboardAvoidingView
-          style={{ flex: 1, justifyContent: "flex-end" }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity
             style={{
               ...StyleSheet.absoluteFillObject,
@@ -343,96 +340,103 @@ export default function NotasScreen() {
             }}
             onPress={close}
           />
-          <View style={styles.sheet}>
-            <View style={styles.drag} />
-            <Text style={styles.sheetTitle}>
-              {editing?.id ? "Editar nota" : "Nova nota"}
-            </Text>
-
-            <Text style={styles.fieldLabel}>Título (opcional)</Text>
-            <TextInput
-              style={styles.input}
-              value={titulo}
-              onChangeText={setTitulo}
-              placeholder="ex: ligar p/ João, comprar talão..."
-              placeholderTextColor={colors.textTertiary}
-              testID="nota-titulo"
-              maxLength={80}
-            />
-
-            <Text style={styles.fieldLabel}>Anotação</Text>
-            <TextInput
-              style={[styles.input, styles.inputBody]}
-              value={corpo}
-              onChangeText={setCorpo}
-              placeholder="Escreva aqui..."
-              placeholderTextColor={colors.textTertiary}
-              multiline
-              numberOfLines={6}
-              textAlignVertical="top"
-              testID="nota-corpo"
-            />
-
-            <Text style={styles.fieldLabel}>Cor</Text>
-            <View style={styles.coresRow}>
-              {CORES.map((c) => (
-                <TouchableOpacity
-                  key={c.id}
-                  onPress={() => setCor(c.id)}
-                  style={[
-                    styles.colorPick,
-                    { backgroundColor: c.chip },
-                    cor === c.id && styles.colorPickActive,
-                  ]}
-                  testID={`cor-${c.id}`}
-                >
-                  {cor === c.id && (
-                    <Ionicons name="checkmark" size={14} color="#fff" />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.pinRow,
-                pinned && {
-                  borderColor: colors.warning,
-                  backgroundColor: "rgba(245,158,11,0.08)",
-                },
-              ]}
-              onPress={() => setPinned((v) => !v)}
-              testID="nota-pin"
+          <View style={[styles.sheet, { maxHeight: "92%" }]}>
+            <KeyboardAwareScrollView
+              bottomOffset={24}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 16 }}
             >
-              <Ionicons
-                name={pinned ? "bookmark" : "bookmark-outline"}
-                size={20}
-                color={pinned ? colors.warning : colors.textTertiary}
-              />
-              <Text
-                style={[
-                  styles.pinText,
-                  pinned && { color: colors.warning },
-                ]}
-              >
-                Fixar no topo
+              <View style={styles.drag} />
+              <Text style={styles.sheetTitle}>
+                {editing?.id ? "Editar nota" : "Nova nota"}
               </Text>
-            </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.saveBtn, saving && { opacity: 0.6 }]}
-              disabled={saving}
-              onPress={save}
-              testID="nota-salvar"
-            >
-              {saving ? (
-                <ActivityIndicator color="#0a0a0a" />
-              ) : (
-                <Text style={styles.saveBtnText}>Salvar</Text>
-              )}
-            </TouchableOpacity>
+              <Text style={styles.fieldLabel}>Título (opcional)</Text>
+              <TextInput
+                style={styles.input}
+                value={titulo}
+                onChangeText={setTitulo}
+                placeholder="ex: ligar p/ João, comprar talão..."
+                placeholderTextColor={colors.textTertiary}
+                testID="nota-titulo"
+                maxLength={80}
+              />
+
+              <Text style={styles.fieldLabel}>Anotação</Text>
+              <TextInput
+                style={[styles.input, styles.inputBody]}
+                value={corpo}
+                onChangeText={setCorpo}
+                placeholder="Escreva aqui..."
+                placeholderTextColor={colors.textTertiary}
+                multiline
+                numberOfLines={6}
+                textAlignVertical="top"
+                testID="nota-corpo"
+              />
+
+              <Text style={styles.fieldLabel}>Cor</Text>
+              <View style={styles.coresRow}>
+                {CORES.map((c) => (
+                  <TouchableOpacity
+                    key={c.id}
+                    onPress={() => setCor(c.id)}
+                    style={[
+                      styles.colorPick,
+                      { backgroundColor: c.chip },
+                      cor === c.id && styles.colorPickActive,
+                    ]}
+                    testID={`cor-${c.id}`}
+                  >
+                    {cor === c.id && (
+                      <Ionicons name="checkmark" size={14} color="#fff" />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.pinRow,
+                  pinned && {
+                    borderColor: colors.warning,
+                    backgroundColor: "rgba(245,158,11,0.08)",
+                  },
+                ]}
+                onPress={() => setPinned((v) => !v)}
+                testID="nota-pin"
+              >
+                <Ionicons
+                  name={pinned ? "bookmark" : "bookmark-outline"}
+                  size={20}
+                  color={pinned ? colors.warning : colors.textTertiary}
+                />
+                <Text
+                  style={[
+                    styles.pinText,
+                    pinned && { color: colors.warning },
+                  ]}
+                >
+                  Fixar no topo
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.saveBtn, saving && { opacity: 0.6 }]}
+                disabled={saving}
+                onPress={save}
+                testID="nota-salvar"
+              >
+                {saving ? (
+                  <ActivityIndicator color="#0a0a0a" />
+                ) : (
+                  <Text style={styles.saveBtnText}>Salvar</Text>
+                )}
+              </TouchableOpacity>
+            </KeyboardAwareScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Confirm delete */}
