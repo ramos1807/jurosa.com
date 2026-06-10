@@ -32,7 +32,7 @@ EMERGENT_OAUTH_SESSION_URL = (
     "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
 )
 
-TRIAL_DAYS = 3650  # FREE MODE: 10 anos de "trial" enquanto o app é gratuito
+TRIAL_DAYS = 7  # 7 dias de teste gratuito antes de exigir assinatura Premium
 
 
 # ---------- Models ----------
@@ -116,8 +116,9 @@ def _new_user_doc(*, email: str, name: str, provider: str, hashed_pw: Optional[s
 
 
 def _public(u: dict) -> UserPublic:
-    owner_email = os.environ.get("OWNER_EMAIL", "").lower().strip()
-    is_owner = bool(u.get("is_admin")) or (owner_email and u.get("email", "").lower() == owner_email)
+    raw_owners = os.environ.get("OWNER_EMAIL", "")
+    owner_emails = {e.strip().lower() for e in raw_owners.split(",") if e.strip()}
+    is_owner = bool(u.get("is_admin")) or (u.get("email", "").lower() in owner_emails)
     plan_status = u.get("plan_status") or "trial"
     if is_owner:
         plan_status = "owner"

@@ -319,10 +319,17 @@ def can_user_write(user: dict) -> bool:
 
 
 def _is_owner_user(u: dict) -> bool:
-    """Returns True if user is the app owner (matches OWNER_EMAIL or is_admin flag)."""
-    if OWNER_EMAIL and (u.get("email", "").lower() == OWNER_EMAIL):
+    """Returns True if user is the app owner (matches any email in OWNER_EMAIL list or is_admin flag).
+
+    OWNER_EMAIL accepts a comma-separated list of emails, all treated as lifetime/vitalício.
+    """
+    if u.get("is_admin"):
         return True
-    return bool(u.get("is_admin"))
+    raw = os.environ.get("OWNER_EMAIL", "")
+    if not raw:
+        return False
+    owners = {e.strip().lower() for e in raw.split(",") if e.strip()}
+    return u.get("email", "").lower() in owners
 
 
 def is_owner_user(u: dict) -> bool:

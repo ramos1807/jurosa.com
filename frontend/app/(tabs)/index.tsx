@@ -217,6 +217,49 @@ export default function Dashboard() {
 
         {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} /> : (
         <>
+          {/* Banner Premium / Trial */}
+          {user && !user.is_admin && user.plan_status !== "owner" && (
+            <TouchableOpacity
+              style={[
+                s.premiumBanner,
+                user.plan_status === "expired" && { borderColor: colors.danger, backgroundColor: "rgba(239,68,68,0.10)" },
+                user.plan_status === "active" && { borderColor: "rgba(16,185,129,0.4)", backgroundColor: "rgba(16,185,129,0.08)" },
+              ]}
+              onPress={() => router.push("/premium")}
+              activeOpacity={0.85}
+              testID="dash-premium-banner"
+            >
+              <View style={[
+                s.premiumIcon,
+                user.plan_status === "expired" && { backgroundColor: "rgba(239,68,68,0.15)" },
+                user.plan_status === "active" && { backgroundColor: "rgba(16,185,129,0.15)" },
+              ]}>
+                <Ionicons
+                  name={user.plan_status === "active" ? "diamond" : user.plan_status === "expired" ? "alert-circle" : "time"}
+                  size={20}
+                  color={user.plan_status === "active" ? colors.primary : user.plan_status === "expired" ? colors.danger : colors.warning}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.premiumTitle}>
+                  {user.plan_status === "active"
+                    ? "Premium ativo"
+                    : user.plan_status === "expired"
+                    ? "Seu acesso expirou"
+                    : "Você está no período grátis"}
+                </Text>
+                <Text style={s.premiumSubtitle}>
+                  {user.plan_status === "active"
+                    ? "Toque para gerenciar"
+                    : user.plan_status === "expired"
+                    ? "Toque para assinar Premium e continuar"
+                    : "Aproveite os 7 dias grátis · Toque para assinar"}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
+            </TouchableOpacity>
+          )}
+
           {/* Resumo do dia (push em background + banner ao abrir) */}
           {resumo && (
             <View style={s.resumoBanner} testID="resumo-dia-banner">
@@ -593,6 +636,28 @@ export default function Dashboard() {
 }
 
 const s = StyleSheet.create({
+  premiumBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    borderColor: "rgba(245,158,11,0.40)",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginHorizontal: 16,
+    marginBottom: 12,
+  },
+  premiumIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(245,158,11,0.16)",
+  },
+  premiumTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "800", letterSpacing: 0.3 },
+  premiumSubtitle: { color: colors.textSecondary, fontSize: 11, marginTop: 2 },
   resumoBanner: {
     flexDirection: "row",
     alignItems: "center",

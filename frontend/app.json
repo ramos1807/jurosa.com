@@ -18,6 +18,7 @@
       }
     },
     "android": {
+      "package": "com.jurosa.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#000000"
@@ -25,7 +26,8 @@
       "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
-        "android.permission.READ_CONTACTS"
+        "android.permission.READ_CONTACTS",
+        "com.android.vending.BILLING"
       ]
     },
     "web": {
@@ -53,7 +55,8 @@
       ],
       "expo-secure-store",
       "expo-web-browser",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-iap"
     ],
     "experiments": {
       "typedRoutes": true

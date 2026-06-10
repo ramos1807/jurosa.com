@@ -73,6 +73,11 @@ from billing import build_billing_router, can_user_write  # noqa: E402
 billing_router = build_billing_router(db, current_user)
 api_router.include_router(billing_router)
 
+# IAP router (Google Play in-app subscription)
+from iap import build_iap_router  # noqa: E402
+iap_router = build_iap_router(db, current_user)
+api_router.include_router(iap_router)
+
 
 def _ensure_write(u: dict):
     """Bloqueia ações de escrita quando o plano expirou (trial OU pago).
@@ -87,6 +92,14 @@ def _ensure_write(u: dict):
             status_code=402,
             detail="Seu período de teste expirou. Renove o plano para continuar criando.",
         )
+
+
+async def _require_can_write(u: dict = Depends(_resolve_and_set_user)) -> dict:
+    """Dependency para rotas Premium-gated. Resolve o usuário e valida que
+    pode escrever (não está com trial expirado e sem assinatura ativa).
+    Retorna 402 com detail amigável se bloqueado."""
+    _ensure_write(u)
+    return u
 
 
 # ===== Tenant-aware DB wrapper =====
@@ -313,7 +326,7 @@ async def root():
 
 # Clients
 @protected_router.post("/clients", response_model=Client)
-async def create_client(payload: ClientCreate):
+async def create_client(payload: ClientCreate, _gate: dict = Depends(_require_can_write)):
     c = Client(**payload.dict())
     await db.clients.insert_one(c.dict())
     return c
@@ -408,7 +421,7 @@ async def calc_preview(req: CalcRequest):
 
 
 @protected_router.post("/operations", response_model=Operacao)
-async def create_operation(payload: OperacaoCreate):
+async def create_operation(payload: OperacaoCreate, _gate: dict = Depends(_require_can_write)):
     base = _parse_date(payload.data_operacao) if payload.data_operacao else _today_br()
     enriched: List[Cheque] = []
     total_bruto = 0.0
@@ -944,7 +957,7 @@ async def calc_emprestimo(req: EmprestimoCalcRequest):
 
 
 @protected_router.post("/emprestimos", response_model=Emprestimo)
-async def create_emprestimo(payload: EmprestimoCreate):
+async def create_emprestimo(payload: EmprestimoCreate, _gate: dict = Depends(_require_can_write)):
     base = _parse_date(payload.data_emprestimo) if payload.data_emprestimo else _today_br()
     venc = base + timedelta(days=payload.prazo_dias)
     juros = calcular_juros(payload.valor_principal, payload.prazo_dias, payload.taxa, payload.tipo_juros, payload.periodo_taxa)
@@ -1990,7 +2003,7 @@ def _add_months(iso_date: str, n: int) -> str:
 
 
 @protected_router.post("/movimentos", response_model=Movimento)
-async def create_movimento(payload: MovimentoCreate):
+async def create_movimento(payload: MovimentoCreate, _gate: dict = Depends(_require_can_write)):
     pago = payload.pago if payload.pago is not None else True
     base_data = payload.data or _today_br().isoformat()
     base_venc = payload.vencimento or base_data

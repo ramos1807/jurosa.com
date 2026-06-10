@@ -30,9 +30,19 @@ const afetch = (input: string, init?: RequestInit) => {
 const handle = async (res: Response) => {
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `HTTP ${res.status}`);
+    // Anexa o status para o frontend conseguir detectar 402 (Premium)
+    const err: Error & { status?: number; body?: string } = new Error(text || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.body = text;
+    throw err;
   }
   return res.json();
+};
+
+// Helper para detectar erro de assinatura expirada
+export const isPremiumRequiredError = (e: unknown): boolean => {
+  const err = e as { status?: number };
+  return !!err && err.status === 402;
 };
 
 export type Cheque = {
@@ -389,4 +399,37 @@ export const api = {
       total: number;
     }>;
   }> => afetch(url("/devedores")).then(handle),
+
+  // ===== Billing / IAP (Premium subscription) =====
+  getPlan: (): Promise<{
+    plan_status: "trial" | "active" | "expired" | "owner";
+    trial_ends_at: string | null;
+    plan_renews_at: string | null;
+    days_left: number;
+    is_active: boolean;
+    preco: number;
+    pix_chave: string;
+    pix_nome: string;
+  }> => afetch(url("/billing/plan")).then(handle),
+
+  verifyIAP: (productId: string, purchaseToken: string): Promise<{
+    status: string;
+    expiry_time: string | null;
+    is_active: boolean;
+    source: string;
+    auto_renewing: boolean;
+  }> =>
+    afetch(url("/iap/google/verify"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, purchase_token: purchaseToken }),
+    }).then(handle),
+
+  refreshIAP: (): Promise<{
+    status: string;
+    expiry_time: string | null;
+    is_active: boolean;
+    source: string;
+    auto_renewing: boolean;
+  }> => afetch(url("/iap/google/refresh"), { method: "POST" }).then(handle),
 };
