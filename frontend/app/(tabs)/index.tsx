@@ -544,7 +544,13 @@ export default function Dashboard() {
       <Modal visible={!!showMov} animationType="slide" transparent onRequestClose={() => setShowMov(null)}>
         <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={s.backdrop} onPress={() => setShowMov(null)} />
-          <View style={s.sheet}>
+          <KeyboardAwareScrollView
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={s.sheet}
+            keyboardShouldPersistTaps="handled"
+            bottomOffset={20}
+            showsVerticalScrollIndicator={false}
+          >
             <View style={s.drag} />
             <Text style={s.sheetTitle}>
               {showMov === "retirada" ? "Registrar retirada" : showMov === "despesa" ? "Registrar despesa" : "Registrar aporte"}
@@ -579,7 +585,7 @@ export default function Dashboard() {
             >
               {movSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={s.saveBtnText}>Confirmar</Text>}
             </TouchableOpacity>
-          </View>
+          </KeyboardAwareScrollView>
         </View>
       </Modal>
     </SafeAreaView>

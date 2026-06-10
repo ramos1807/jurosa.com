@@ -647,12 +647,13 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          testID="nova-scroll"
-        >
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        bottomOffset={20}
+        showsVerticalScrollIndicator={false}
+        testID="nova-scroll"
+      >
           <View style={styles.titleRow}>
             <TouchableOpacity onPress={onBack} style={styles.backBtn} testID="back-to-chooser">
               <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
@@ -957,11 +958,10 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
             />
           </View>
 
-          <View style={{ height: 140 }} />
-        </ScrollView>
+          <View style={{ height: 20 }} />
 
-        {/* Footer save */}
-        <View style={styles.footer}>
+          {/* Footer (rola junto com o conteúdo pra não tampar) */}
+          <View style={styles.footer}>
           <View style={styles.footerStrip}>
             <View style={{ flex: 1 }}>
               <Text style={styles.footerLabel}>Total a pagar</Text>
@@ -1039,8 +1039,9 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
               📌 Rascunho ativo · expira no fim do dia
             </Text>
           )}
-        </View>
-      </View>
+          </View>
+          <View style={{ height: 40 }} />
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }
@@ -1161,7 +1162,7 @@ const styles = StyleSheet.create({
   },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: space.md },
   backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center", marginLeft: -8 },
-  scroll: { padding: space.lg, paddingBottom: 0 },
+  scroll: { padding: space.lg, paddingBottom: space.xl },
   title: { color: colors.textPrimary, fontSize: 26, fontWeight: "700", letterSpacing: -0.5 },
   subtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 4, marginBottom: space.lg },
   card: {
@@ -1327,15 +1328,12 @@ const styles = StyleSheet.create({
   resumeBigValue: { color: colors.primary, fontFamily: "monospace", fontSize: 18, fontWeight: "700", marginTop: 4 },
   resumeMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 6 },
   footer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
     backgroundColor: "#0A0A0C",
     borderTopColor: colors.border,
     borderTopWidth: 1,
+    borderRadius: radius.lg,
     padding: space.lg,
-    paddingBottom: space.lg + 4,
+    marginTop: space.md,
   },
   footerStrip: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
   footerLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase" },
