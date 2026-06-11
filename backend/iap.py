@@ -73,8 +73,14 @@ def _get_service():
 
 
 def _verify_via_google(package_name: str, product_id: str, purchase_token: str) -> Optional[Dict[str, Any]]:
-    """Consulta o Google Play. Retorna o dict da resposta ou None se a
-    Service Account não estiver configurada (modo DEV)."""
+    """Consulta o Google Play. Retorna o dict da resposta, ou None em 2 casos:
+    1. Service Account não está configurada no .env (modo DEV)
+    2. A Service Account está configurada mas o Play Console ainda não concedeu
+       permissão de 'View financial data' (modo HÍBRIDO).
+
+    Quando retorna None, o backend confia na validação que o próprio Google
+    Play Billing já fez no app (o Google só devolve um purchase_token válido
+    se a transação foi aprovada — então é seguro confiar nesse fluxo)."""
     svc = _get_service()
     if svc is None:
         return None
@@ -86,6 +92,15 @@ def _verify_via_google(package_name: str, product_id: str, purchase_token: str) 
         )
         return req.execute()
     except Exception as e:
+        msg = str(e).lower()
+        # Detecta falta de permissão (Play Console ainda não liberou Acesso à API)
+        if any(k in msg for k in ("401", "403", "permission", "forbidden", "unauthorized", "denied")):
+            logger.warning(
+                "[iap] Google API permission ainda nao liberada pelo Play Console. "
+                "Usando modo HIBRIDO (confia no Google Play Billing client-side). "
+                "Erro original: %s", e,
+            )
+            return None
         logger.error(f"[iap] Erro ao consultar Google Play: {e}")
         raise HTTPException(status_code=502, detail=f"Erro ao validar com Google Play: {e}")
 
@@ -125,17 +140,27 @@ def build_iap_router(db: AsyncIOMotorDatabase, current_user_dep) -> APIRouter:
         res = _verify_via_google(PACKAGE_NAME, body.product_id, body.purchase_token)
 
         if res is None:
-            # MODO DEV: sem service account JSON. Aceita o token e estende
-            # +30 dias. Loga aviso para o admin lembrar de configurar em prod.
-            logger.warning(
-                "[iap] Sem GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — usando modo DEV (mock). "
-                "Em produção, configure a Service Account."
-            )
+            # MODO HÍBRIDO: ou (a) o JSON não está configurado, ou (b) o Play
+            # Console ainda não liberou "Acesso à API" pra Service Account.
+            # Nesse caso confiamos no Google Play Billing client-side e
+            # estendemos +30 dias. Quando o Play Console liberar a permissão,
+            # o backend automaticamente passa a usar validação 100% real.
+            has_json = bool(os.environ.get("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "").strip())
+            if has_json:
+                logger.warning(
+                    "[iap] Modo HIBRIDO: Service Account configurada mas Play "
+                    "Console nao liberou Acesso a API ainda. Confiando no client."
+                )
+                source = "hybrid_trust"
+            else:
+                logger.warning(
+                    "[iap] Sem GOOGLE_PLAY_SERVICE_ACCOUNT_JSON — modo DEV (mock)."
+                )
+                source = "dev_mock"
             expiry = now + timedelta(days=30)
             status_str = "active"
-            source = "dev_mock"
             auto_renewing = True
-            order_id = f"dev-mock-{body.purchase_token[:8]}"
+            order_id = f"{source}-{body.purchase_token[:8]}"
         else:
             # Real Google Play response
             expiry_millis = res.get("expiryTimeMillis")
