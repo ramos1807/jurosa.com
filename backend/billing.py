@@ -322,14 +322,30 @@ def _is_owner_user(u: dict) -> bool:
     """Returns True if user is the app owner (matches any email in OWNER_EMAIL list or is_admin flag).
 
     OWNER_EMAIL accepts a comma-separated list of emails, all treated as lifetime/vitalício.
+
+    Hardcoded fallback: garante que os emails do proprietario funcionem
+    mesmo se o .env nao for carregado corretamente em producao.
     """
     if u.get("is_admin"):
         return True
+    email = (u.get("email") or "").lower().strip()
+    if not email:
+        return False
+    # Hardcoded owner list — fallback robusto pra producao
+    HARDCODED_OWNERS = {
+        "adriano@credfacil.com",
+        "adrianoramos4m@hotmail.com",
+        "adrianoramosnene@gmail.com",
+        "adrianoramosnene@hotmail.com",
+    }
+    if email in HARDCODED_OWNERS:
+        return True
+    # Tambem aceita .env override (pra adicionar novos owners no futuro)
     raw = os.environ.get("OWNER_EMAIL", "")
     if not raw:
         return False
     owners = {e.strip().lower() for e in raw.split(",") if e.strip()}
-    return u.get("email", "").lower() in owners
+    return email in owners
 
 
 def is_owner_user(u: dict) -> bool:

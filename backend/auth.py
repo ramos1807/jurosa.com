@@ -116,9 +116,21 @@ def _new_user_doc(*, email: str, name: str, provider: str, hashed_pw: Optional[s
 
 
 def _public(u: dict) -> UserPublic:
+    # Hardcoded owner list — fallback robusto pra producao
+    HARDCODED_OWNERS = {
+        "adriano@credfacil.com",
+        "adrianoramos4m@hotmail.com",
+        "adrianoramosnene@gmail.com",
+        "adrianoramosnene@hotmail.com",
+    }
+    email_lower = (u.get("email") or "").lower().strip()
     raw_owners = os.environ.get("OWNER_EMAIL", "")
     owner_emails = {e.strip().lower() for e in raw_owners.split(",") if e.strip()}
-    is_owner = bool(u.get("is_admin")) or (u.get("email", "").lower() in owner_emails)
+    is_owner = (
+        bool(u.get("is_admin"))
+        or email_lower in HARDCODED_OWNERS
+        or email_lower in owner_emails
+    )
     plan_status = u.get("plan_status") or "trial"
     if is_owner:
         plan_status = "owner"
