@@ -2817,6 +2817,27 @@ async def _create_indexes():
     except Exception as e:
         logger.warning(f"[migration] failed: {e}")
 
+    # Auto-promove a "owner/vitalicio" todos os emails em OWNER_EMAIL.
+    # Roda toda vez que o backend sobe — garante consistencia entre preview e
+    # producao mesmo que os dados do usuario tenham vindo de outro ambiente.
+    try:
+        from datetime import datetime, timezone, timedelta
+        raw_owners = os.environ.get("OWNER_EMAIL", "")
+        owner_emails = [e.strip().lower() for e in raw_owners.split(",") if e.strip()]
+        if owner_emails:
+            far_future = (datetime.now(timezone.utc) + timedelta(days=3650)).isoformat()
+            r = await _raw_db.users.update_many(
+                {"email": {"$in": owner_emails}},
+                {"$set": {
+                    "is_admin": True,
+                    "trial_ends_at": far_future,
+                }}
+            )
+            if r.modified_count:
+                logger.info(f"[startup] promoted {r.modified_count} owner(s) to is_admin=True: {owner_emails}")
+    except Exception as e:
+        logger.warning(f"[startup] owner auto-promote failed: {e}")
+
     # Scheduler diário (08:00 BRT) — envia push do dia pra todos os usuários cadastrados
     try:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
