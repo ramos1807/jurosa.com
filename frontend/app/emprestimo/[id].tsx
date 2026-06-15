@@ -699,10 +699,15 @@ export default function EmprestimoDetalhe() {
       <Modal visible={showEdit} animationType="slide" transparent onRequestClose={() => setShowEdit(false)}>
         <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowEdit(false)} />
-          <View style={styles.editSheet}>
+          <KeyboardAwareScrollView
+            style={{ flexGrow: 0, maxHeight: "85%" }}
+            contentContainerStyle={styles.editSheet}
+            keyboardShouldPersistTaps="handled"
+            bottomOffset={20}
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.drag} />
             <Text style={styles.editTitle}>Editar Empréstimo</Text>
-            <ScrollView keyboardShouldPersistTaps="handled">
               <Text style={styles.editLabel}>Valor (principal)</Text>
               <View style={{ position: "relative", justifyContent: "center" }}>
                 <Text style={styles.prefix}>R$</Text>
@@ -732,8 +737,7 @@ export default function EmprestimoDetalhe() {
               <TouchableOpacity style={[styles.saveEditBtn, eSaving && { opacity: 0.6 }]} onPress={saveEdit} disabled={eSaving} testID="edit-salvar">
                 {eSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Salvar alterações</Text>}
               </TouchableOpacity>
-            </ScrollView>
-          </View>
+          </KeyboardAwareScrollView>
         </View>
       </Modal>
 
@@ -821,7 +825,13 @@ export default function EmprestimoDetalhe() {
       <Modal visible={showAmort} animationType="slide" transparent onRequestClose={() => setShowAmort(false)}>
         <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowAmort(false)} />
-          <View style={styles.editSheet}>
+          <KeyboardAwareScrollView
+            style={{ flexGrow: 0, maxHeight: "85%" }}
+            contentContainerStyle={styles.editSheet}
+            keyboardShouldPersistTaps="handled"
+            bottomOffset={20}
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.editDrag} />
             <Text style={styles.editTitle}>Amortizar capital</Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
@@ -879,7 +889,7 @@ export default function EmprestimoDetalhe() {
             >
               {amortSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar amortização</Text>}
             </TouchableOpacity>
-          </View>
+          </KeyboardAwareScrollView>
         </View>
       </Modal>
     </SafeAreaView>

@@ -219,7 +219,13 @@ export default function Clientes() {
       <Modal visible={showAdd} animationType="slide" transparent onRequestClose={closeModal}>
         <View style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={styles.modalBackdrop} onPress={closeModal} />
-          <View style={styles.modalSheet}>
+          <KeyboardAwareScrollView
+            style={{ flexGrow: 0, maxHeight: "85%" }}
+            contentContainerStyle={styles.modalSheet}
+            keyboardShouldPersistTaps="handled"
+            bottomOffset={20}
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.dragHandle} />
             <Text style={styles.modalTitle}>
               {editingId ? "Editar Cliente" : "Novo Cliente"}
@@ -278,7 +284,7 @@ export default function Clientes() {
                 {editingId ? "Salvar alterações" : "Salvar"}
               </Text>
             </TouchableOpacity>
-          </View>
+          </KeyboardAwareScrollView>
         </View>
       </Modal>
     </SafeAreaView>
