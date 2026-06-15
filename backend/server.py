@@ -1439,6 +1439,7 @@ async def receber_juros_emprestimo(
             {
                 "valor": valor_recebido,
                 "data": today.isoformat(),
+                "tipo": "juros_recebido",
                 "dias_usados": dias_usados,
                 "dias_cobertos": round(dias_cobertos, 2),
                 "leftover_dias": leftover_dias,
@@ -1447,6 +1448,7 @@ async def receber_juros_emprestimo(
                 "prazo_dias_anterior": prazo,
                 "juros_total_anterior": row.get("juros_total"),
                 "valor_total_anterior": row.get("valor_total"),
+                "juros_pago_anterior": float(row.get("juros_pago", 0) or 0),
             }
         ],
         "data_juros_recebido": today.isoformat(),
@@ -1544,6 +1546,23 @@ async def del_pagamento_emprestimo(eid: str, idx: int):
             updates["juros_pago"] = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_removido, 2))
         else:
             updates["juros_pendente"] = max(0.0, round(float(row.get("juros_pendente", 0) or 0) - valor_removido, 2))
+    elif tipo == "juros_recebido":
+        # Desfaz recebimento de juros: SEMPRE restaura snapshots integralmente
+        # (não recalcula nada — usa o estado exato de ANTES do pagamento).
+        if pag.get("juros_pago_anterior") is not None:
+            updates["juros_pago"] = float(pag["juros_pago_anterior"])
+        else:
+            updates["juros_pago"] = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_removido, 2))
+        if pag.get("data_emprestimo_anterior"):
+            updates["data_emprestimo"] = pag["data_emprestimo_anterior"]
+        if pag.get("data_vencimento_anterior"):
+            updates["data_vencimento"] = pag["data_vencimento_anterior"]
+        if pag.get("prazo_dias_anterior") is not None:
+            updates["prazo_dias"] = int(pag["prazo_dias_anterior"])
+        if pag.get("juros_total_anterior") is not None:
+            updates["juros_total"] = float(pag["juros_total_anterior"])
+        if pag.get("valor_total_anterior") is not None:
+            updates["valor_total"] = float(pag["valor_total_anterior"])
     elif tipo == "quitacao":
         # Reabre o empréstimo
         updates["status"] = "aberto"
