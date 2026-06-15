@@ -1449,6 +1449,7 @@ async def receber_juros_emprestimo(
                 "juros_total_anterior": row.get("juros_total"),
                 "valor_total_anterior": row.get("valor_total"),
                 "juros_pago_anterior": float(row.get("juros_pago", 0) or 0),
+                "juros_pendente_anterior": float(row.get("juros_pendente", 0) or 0),
             }
         ],
         "data_juros_recebido": today.isoformat(),
@@ -1553,6 +1554,8 @@ async def del_pagamento_emprestimo(eid: str, idx: int):
             updates["juros_pago"] = float(pag["juros_pago_anterior"])
         else:
             updates["juros_pago"] = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_removido, 2))
+        if pag.get("juros_pendente_anterior") is not None:
+            updates["juros_pendente"] = float(pag["juros_pendente_anterior"])
         if pag.get("data_emprestimo_anterior"):
             updates["data_emprestimo"] = pag["data_emprestimo_anterior"]
         if pag.get("data_vencimento_anterior"):
