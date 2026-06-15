@@ -742,7 +742,13 @@ export default function DespesasScreen() {
             }}
             onPress={() => setEditing(null)}
           />
-          <View style={styles.sheet}>
+          <KeyboardAwareScrollView
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={styles.sheet}
+            keyboardShouldPersistTaps="handled"
+            bottomOffset={20}
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.drag} />
             <Text style={styles.sheetTitle}>Editar valor</Text>
             <Text style={[styles.fieldLabel, { marginTop: 0 }]}>
@@ -776,7 +782,7 @@ export default function DespesasScreen() {
                 <Text style={styles.saveBtnText}>Salvar</Text>
               )}
             </TouchableOpacity>
-          </View>
+          </KeyboardAwareScrollView>
         </View>
       </Modal>
       {/* Modal: confirmar exclusão (com suporte a séries) */}
