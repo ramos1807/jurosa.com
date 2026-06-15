@@ -1543,10 +1543,19 @@ async def del_pagamento_emprestimo(eid: str, idx: int):
         venc_anterior = pag.get("vencimento_anterior")
         if venc_anterior:
             updates["data_vencimento"] = venc_anterior
+        # CRÍTICO: o valor que foi adicionado pode estar em `valor` OU em
+        # `juros_adicionado` (rolagem sem pagar_agora cria pagamento com valor=0
+        # mas adiciona ao juros_pendente).
+        valor_juros_rolagem = float(pag.get("juros_adicionado") or pag.get("valor_original") or valor_removido or 0)
         if pag.get("pagar_agora"):
-            updates["juros_pago"] = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_removido, 2))
+            updates["juros_pago"] = max(0.0, round(float(row.get("juros_pago", 0) or 0) - valor_juros_rolagem, 2))
         else:
-            updates["juros_pendente"] = max(0.0, round(float(row.get("juros_pendente", 0) or 0) - valor_removido, 2))
+            updates["juros_pendente"] = max(0.0, round(float(row.get("juros_pendente", 0) or 0) - valor_juros_rolagem, 2))
+        # Restaura também juros_total/valor_total se snapshot existe (rolagem recalcula)
+        if pag.get("juros_total_anterior") is not None:
+            updates["juros_total"] = float(pag["juros_total_anterior"])
+        if pag.get("valor_total_anterior") is not None:
+            updates["valor_total"] = float(pag["valor_total_anterior"])
     elif tipo == "juros_recebido":
         # Desfaz recebimento de juros: SEMPRE restaura snapshots integralmente
         # (não recalcula nada — usa o estado exato de ANTES do pagamento).
@@ -1850,6 +1859,18 @@ async def reabrir_emprestimo(eid: str):
         raise HTTPException(404, "Empréstimo não encontrado")
     row.update(updates)
     return Emprestimo(**row)
+
+
+@protected_router.post("/emprestimos/{eid}/zerar-pendente", response_model=Emprestimo)
+async def zerar_juros_pendente(eid: str):
+    """Zera o juros_pendente de um empréstimo. Útil para corrigir saldo
+    quando o juros_pendente ficou acumulado após delete de rolagem antiga."""
+    e = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    if not e:
+        raise HTTPException(404, "Empréstimo não encontrado")
+    await db.emprestimos.update_one({"id": eid}, {"$set": {"juros_pendente": 0.0}})
+    updated = await db.emprestimos.find_one({"id": eid}, {"_id": 0})
+    return Emprestimo(**updated)
 
 
 @protected_router.delete("/emprestimos/{eid}")
