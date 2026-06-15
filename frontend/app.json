@@ -18,7 +18,6 @@
       }
     },
     "android": {
-      "package": "com.jurosa.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#000000"
@@ -26,8 +25,7 @@
       "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
-        "android.permission.READ_CONTACTS",
-        "com.android.vending.BILLING"
+        "android.permission.READ_CONTACTS"
       ]
     },
     "web": {
