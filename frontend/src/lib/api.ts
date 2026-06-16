@@ -333,6 +333,9 @@ export const api = {
   deleteAmortizacaoEmprestimo: (eid: string, idx: number): Promise<Emprestimo> =>
     afetch(url(`/emprestimos/${eid}/amortizacoes/${idx}`), { method: "DELETE" }).then(handle),
 
+  zerarJurosPendenteEmprestimo: (eid: string): Promise<Emprestimo> =>
+    afetch(url(`/emprestimos/${eid}/zerar-pendente`), { method: "POST" }).then(handle),
+
   jurosPorMes: (): Promise<{
     total: number;
     meses: Array<{

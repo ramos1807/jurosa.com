@@ -591,7 +591,47 @@ export default function EmprestimoDetalhe() {
             <Row label="Juros recebido (caixa)" value={`${formatBRL(emp.juros_pago)}${emp.data_juros_recebido ? ` em ${isoToBrDate(emp.data_juros_recebido)}` : ""}`} />
           )}
           {!!emp.juros_pendente && emp.juros_pendente > 0 && (
-            <Row label="Juros pendente (a receber)" value={formatBRL(emp.juros_pendente)} />
+            <>
+              <Row label="Juros pendente (a receber)" value={formatBRL(emp.juros_pendente)} />
+              <TouchableOpacity
+                style={{
+                  marginTop: 8,
+                  paddingVertical: 10,
+                  borderRadius: 8,
+                  backgroundColor: "rgba(239,68,68,0.12)",
+                  borderColor: colors.danger,
+                  borderWidth: 1,
+                  alignItems: "center",
+                }}
+                onPress={() => {
+                  Alert.alert(
+                    "Zerar juros pendente?",
+                    `Vai zerar R$ ${(emp.juros_pendente ?? 0).toFixed(2).replace(".", ",")} de juros pendente. Use isso se o valor estiver acumulado errado por causa de uma rolagem antiga.`,
+                    [
+                      { text: "Cancelar", style: "cancel" },
+                      {
+                        text: "Zerar",
+                        style: "destructive",
+                        onPress: async () => {
+                          try {
+                            const updated = await api.zerarJurosPendenteEmprestimo(emp.id);
+                            setEmp(updated as any);
+                            Alert.alert("✅ Zerado!", "Juros pendente foi zerado com sucesso.");
+                          } catch (e: any) {
+                            Alert.alert("Erro", e?.message ?? "Falha ao zerar juros pendente");
+                          }
+                        },
+                      },
+                    ],
+                  );
+                }}
+                testID="btn-zerar-pendente"
+              >
+                <Text style={{ color: colors.danger, fontWeight: "700", fontSize: 13 }}>
+                  ⚠️ Zerar juros pendente (corrigir saldo)
+                </Text>
+              </TouchableOpacity>
+            </>
           )}
           {emp.data_quitacao && <Row label="Quitado em" value={isoToBrDate(emp.data_quitacao)} mono />}
         </View>
