@@ -632,6 +632,46 @@ export default function EmprestimoDetalhe() {
           </View>
         )}
 
+        {Array.isArray((emp as any).amortizacoes) && (emp as any).amortizacoes.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.section}>HISTÓRICO DE AMORTIZAÇÕES</Text>
+            {(emp as any).amortizacoes.map((am: any, i: number) => (
+              <View key={i} style={styles.pgRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pgValor}>{formatBRL(am.valor)}</Text>
+                  <Text style={styles.pgData}>Amortizado em {isoToBrDate(am.data)}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    Alert.alert(
+                      "Apagar esta amortização?",
+                      "Vai estornar a amortização e devolver o valor ao saldo do empréstimo.",
+                      [
+                        { text: "Cancelar", style: "cancel" },
+                        {
+                          text: "Apagar",
+                          style: "destructive",
+                          onPress: async () => {
+                            try {
+                              const updated = await api.deleteAmortizacaoEmprestimo(emp.id, i);
+                              setEmp(updated as any);
+                            } catch (e: any) {
+                              Alert.alert("Erro", e?.message ?? "Falha ao apagar amortização");
+                            }
+                          },
+                        },
+                      ],
+                    );
+                  }}
+                  testID={`del-amort-${i}`}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+
         {!!emp.observacoes && (
           <View style={styles.card}>
             <Text style={styles.section}>OBSERVAÇÕES</Text>
