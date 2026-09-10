@@ -47,6 +47,24 @@ _push_client = httpx.AsyncClient(
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
+
+
+# ==============================================================================
+# Public downloads (site build for Netlify Drop / Vercel)
+# ==============================================================================
+@api_router.get("/download/jurosa-web.zip")
+async def download_jurosa_web_zip():
+    """Serve the Expo Web build zip so the user can download and drop on Netlify."""
+    from fastapi.responses import FileResponse
+    zip_path = "/app/backend/downloads_jurosa-web.zip"
+    if not os.path.exists(zip_path):
+        raise HTTPException(status_code=404, detail="Build zip not found. Ask the developer to rebuild.")
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename="jurosa-web-build.zip",
+    )
+
 auth_router = build_auth_router(db)
 api_router.include_router(auth_router)
 
