@@ -546,23 +546,23 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
   .brand { text-align: center; margin-bottom: 4px; }
-  .brand h1 { color: #10B981; margin: 0; font-size: 28px; }
+  .brand h1 { color: #FF6B35; margin: 0; font-size: 28px; }
   .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
   .pill { display:inline-block; background:#FEF3C7; color:#92400E; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:0.5px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 18px 0; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 14px 0; }
   .grid div { font-size: 14px; }
   .grid b { color: #0f172a; }
   .grid .v { color: #475569; }
-  .total { background: #ECFDF5; border: 1px solid #10B981; border-radius: 10px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-  .total .lbl { color: #064E3B; font-weight: 600; }
-  .total .val { color: #047857; font-size: 22px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .total { background: #FFF4EF; border: 1px solid #FF6B35; border-radius: 10px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .total .lbl { color: #7C2D12; font-weight: 600; }
+  .total .val { color: #C2410C; font-size: 22px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   h2 { font-size: 14px; letter-spacing: 1px; color: #334155; margin: 8px 0; text-transform: uppercase; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e2e8f0; }
   th { background: #F1F5F9; color: #334155; font-size: 11px; text-transform: uppercase; }
   td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .obs { background: #F8FAFC; border-left: 3px solid #10B981; padding: 10px 14px; font-size: 13px; color: #334155; margin: 16px 0; border-radius: 4px; }
-  .approval { margin-top: 28px; padding: 16px; border: 2px dashed #10B981; border-radius: 10px; text-align: center; color: #047857; font-weight: 600; }
+  .obs { background: #F8FAFC; border-left: 3px solid #FF6B35; padding: 10px 14px; font-size: 13px; color: #334155; margin: 16px 0; border-radius: 4px; }
+  .approval { margin-top: 28px; padding: 16px; border: 2px dashed #FF6B35; border-radius: 10px; text-align: center; color: #C2410C; font-weight: 600; }
 </style></head><body>
   <div class="brand">
     <h1>Juro.SA</h1>

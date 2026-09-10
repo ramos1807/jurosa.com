@@ -48,7 +48,7 @@ const CORES: { id: Cor; bg: string; border: string; chip: string }[] = [
     id: "verde",
     bg: "rgba(16,185,129,0.10)",
     border: "rgba(16,185,129,0.45)",
-    chip: "#10B981",
+    chip: "#FF6B35",
   },
   {
     id: "azul",

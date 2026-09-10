@@ -127,7 +127,7 @@ export default function EmprestimoDetalhe() {
 
   const buildReciboHTML = (e: Emprestimo): string => {
     const taxaStr = `${e.taxa.toFixed(2).replace(".", ",")}% ${e.periodo_taxa === "mensal" ? "ao mês" : "ao dia"}`;
-    const statusColor = e.status === "quitado" ? "#10B981" : "#F59E0B";
+    const statusColor = e.status === "quitado" ? "#FF6B35" : "#F59E0B";
     return `
 <!doctype html>
 <html lang="pt-BR">
@@ -138,7 +138,7 @@ export default function EmprestimoDetalhe() {
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
   .brand { text-align: center; margin-bottom: 4px; }
-  .brand h1 { color: #10B981; margin: 0; font-size: 28px; letter-spacing: -0.5px; }
+  .brand h1 { color: #FF6B35; margin: 0; font-size: 28px; letter-spacing: -0.5px; }
   .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 0 0 18px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 14px 0; }
   .grid div { font-size: 14px; }

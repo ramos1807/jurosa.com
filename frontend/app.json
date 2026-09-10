@@ -15,7 +15,8 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSContactsUsageDescription": "Importar clientes da sua agenda de contatos"
-      }
+      },
+      "bundleIdentifier": "com.emergent.mobileforge.kgrqq8"
     },
     "android": {
       "adaptiveIcon": {
@@ -26,7 +27,8 @@
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
         "android.permission.READ_CONTACTS"
-      ]
+      ],
+      "package": "app.emergent.mobileforge381c278aca7"
     },
     "web": {
       "bundler": "metro",
