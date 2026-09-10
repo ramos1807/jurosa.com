@@ -2823,7 +2823,15 @@ async def _safe_push(user_id: str, title: str, message: str):
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=["*"],
+    # Permitir preview Emergent, Vercel, domínio próprio e ferramentas locais/apps nativos.
+    # Regex cobre qualquer subdomínio de vercel.app, netlify.app, emergentagent.com e
+    # também emergent-com.vercel.app / jurosa-com.vercel.app; capacitor/native app URLs também.
+    allow_origin_regex=r"^(https?://localhost(:\d+)?|https?://127\.0\.0\.1(:\d+)?|https?://.*\.vercel\.app|https?://.*\.netlify\.app|https?://.*\.emergentagent\.com|https?://jurosa\.com\.br|https?://www\.jurosa\.com\.br|capacitor://.*|file://.*|http://192\.168\.\d+\.\d+(:\d+)?)$",
+    allow_origins=[
+        "https://jurosa-com.vercel.app",
+        "https://jurosa.com.br",
+        "https://www.jurosa.com.br",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )

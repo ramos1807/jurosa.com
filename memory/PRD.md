@@ -56,4 +56,13 @@ Visão consolidada da operação:
 | GET | /api/dashboard | métricas consolidadas |
 
 ## Tech
-Backend: FastAPI + Motor (async MongoDB), UUID, sem leak de `_id`. Frontend: Expo Router SDK 54, Ionicons, tema dark com verde fintech, monospace para valores, BRL (R$ 1.234,56). Sem autenticação. Sem integrações externas.
+Backend: FastAPI + Motor (async MongoDB), UUID, sem leak de `_id`. Frontend: Expo Router SDK 54, Ionicons, tema dark com **laranja vibrante (#FF6B35)**, monospace para valores, BRL (R$ 1.234,56). Autenticação JWT + Google OAuth (Emergent-managed). Google Play Billing (IAP) para assinatura Premium.
+
+## Deploy
+- **Mobile:** Google Play Console (Teste Interno + Teste Fechado ativos, v1.0.7).
+- **Web:** Vercel — `https://jurosa-com.vercel.app` (auto-deploy via GitHub push).
+- **Backend:** Emergent preview — `https://mobile-forge-381.preview.emergentagent.com`.
+- **Domínio próprio pendente:** `jurosa.com.br` (usuário vai registrar no Registro.br).
+
+## CORS
+Backend aceita `*.vercel.app`, `*.netlify.app`, `*.emergentagent.com`, `jurosa.com.br`, `localhost` e schemes nativos (`capacitor://`, `file://`). Ver `server.py:2823-2837`.

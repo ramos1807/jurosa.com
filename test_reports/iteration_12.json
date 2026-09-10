@@ -1,0 +1,35 @@
+{
+  "summary": "CORS fix + auth endpoint validation for Vercel-hosted frontend. Backend CORS block at server.py:2823-2837 now correctly combines explicit allow_origins (jurosa-com.vercel.app, jurosa.com.br, www.jurosa.com.br) with an allow_origin_regex covering *.vercel.app, *.netlify.app, *.emergentagent.com, localhost, 127.0.0.1, 192.168.x.x, capacitor:// and file:// schemes — all with allow_credentials=true. All 9 pytest cases passed (5 CORS preflight + 4 auth flow). Preflight from https://jurosa-com.vercel.app returns 200 with access-control-allow-origin echoed back and access-control-allow-credentials: true. Random Vercel subdomains, Emergent preview origin, and localhost:8081 are also allowed via regex. Disallowed origin https://evil.example.com returns HTTP 400 with NO access-control-allow-origin header — correctly blocked. Login (existing user joao@teste.com and freshly-registered users), register, and authenticated GET /api/auth/me all succeed with Vercel origin and echo the CORS header. 401 responses (wrong password) also carry the CORS header so the browser surfaces the error to the app.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_cors_auth.py",
+    "/app/test_reports/pytest/pytest_iter12.xml"
+  ],
+  "action_items": [
+    "None on the backend — CORS fix verified end-to-end. User can retry login from https://jurosa-com.vercel.app; the browser will now accept the cross-origin auth responses.",
+    "Optional: main agent may want to notify the user in Portuguese that o problema de login foi resolvido (era uma configuração de CORS bloqueando o navegador silenciosamente)."
+  ],
+  "critical_code_review_comments": [
+    "server.py CORS block is well-formed: allow_credentials=True combined with a specific allow_origins list + allow_origin_regex is the correct pattern to satisfy browsers' Fetch spec. No wildcard '*' anywhere.",
+    "Note: the review request mentioned 'session_token' in the login response body, but the actual local-login endpoint (auth.py:201) returns 'access_token' (JWT). The test asserts against the real contract. session_token is only used by the Google OAuth flow (/api/auth/google/session)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_cors_auth.py (new)",
+    "/app/memory/test_credentials.md (documented CORS regression suite + auth response shape)"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "not tested (backend-only per request)"},
+  "seed_data_creation": "Each pytest run creates one fresh user test_cors_<uuidhex>@example.com with password StrongPass!234 via /api/auth/register. Not auto-cleaned. Safe to purge from users collection.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "CORS is now allow-listed via explicit origins + regex. When testing browser flows from any *.vercel.app or *.emergentagent.com origin, expect access-control-allow-origin echoed back and access-control-allow-credentials: true. Disallowed origins return 400 on preflight with no ACAO header. Local login returns access_token (JWT); Google session flow returns session_token. GET /api/auth/me for the current user.",
+  "rca_of_issue": "ROOT CAUSE: Prior CORS middleware used allow_origins=['*'] together with allow_credentials=True. Per the Fetch spec, browsers reject any cross-origin response where Access-Control-Allow-Origin is '*' AND credentials mode is 'include' (or the middleware refuses to send credentials). Result: the login POST from jurosa-com.vercel.app either had its response blocked by the browser or had credentials stripped, so the frontend silently saw no valid session and login appeared to hang / fail (user complaint: 'coloquei conta senha nao esta entrendo'). FIX: server.py:2823-2837 now uses an explicit allow_origins list plus an allow_origin_regex, keeping allow_credentials=True valid. VERIFICATION: 9 pytest cases (preflight from Vercel, Emergent preview, random Vercel subdomain, localhost:8081, disallowed origin; register + login + /auth/me with Vercel origin; 401-with-CORS) all pass. Reproduction: before-fix `curl -X OPTIONS -H 'Origin: https://jurosa-com.vercel.app' ...` would return `access-control-allow-origin: *`; after fix it returns `access-control-allow-origin: https://jurosa-com.vercel.app` + `access-control-allow-credentials: true`."
+}
