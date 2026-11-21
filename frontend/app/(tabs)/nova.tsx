@@ -44,9 +44,7 @@ const emptyCheque = (): ChequeDraft => ({ observacao: "", valorText: "", vencime
 export default function NovaOperacao() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tipo?: string }>();
-  const [tipo, setTipo] = useState<"escolher" | "cheque">(
-    params.tipo === "cheque" ? "cheque" : "escolher",
-  );
+  const [tipo, setTipo] = useState<"escolher" | "cheque">("cheque");
   const [autoRestore, setAutoRestore] = useState(false);
   const [draftInfo, setDraftInfo] = useState<{
     cliente: string;
@@ -455,8 +453,28 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
     }
     setSaving(true);
     try {
+      // Auto-cadastra cliente se um nome foi digitado mas nenhum cliente foi
+      // selecionado da lista. Assim ele aparece em Clientes depois.
+      let effectiveClientId = clienteId;
+      const trimmedNome = (clienteNome || "").trim();
+      if (!effectiveClientId && trimmedNome) {
+        try {
+          const existing = await api.listClients();
+          const match = existing.find(
+            (c) => c.nome.trim().toLowerCase() === trimmedNome.toLowerCase(),
+          );
+          if (match) {
+            effectiveClientId = match.id;
+          } else {
+            const novo = await api.createClient({ nome: trimmedNome });
+            effectiveClientId = novo.id;
+          }
+        } catch {
+          // segue sem cliente se der ruim
+        }
+      }
       const op = await api.createOperation({
-        client_id: clienteId,
+        client_id: effectiveClientId,
         client_name: clienteNome,
         cheques: payloadCheques,
         tipo_juros: tipoJuros,

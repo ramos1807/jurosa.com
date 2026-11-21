@@ -1,0 +1,42 @@
+{
+  "summary": "Frontend-only test of offline Juro.SA (390x844, Playwright on localhost:3000). All 7 requested flows PASS: app opens straight on Painel with no login, client creation works, Nova goes directly to the Troca de Cheques form, 5% a.m. on R$1000 for 30 days gives R$950,00, Finalizar saves and opens /operacao/{id}, Painel numbers are right (1.000/1.000/50/950/50, 1 op this month, 1 client), data survives reload (localStorage keys jurosa.clients.v1 and jurosa.operations.v1), there is no Empréstimos tab, nothing redirects to /auth, and the eye and backup buttons can be tapped. No /api requests were made in the main flows. Outside the requested scope: the Histórico tab is broken (always empty) and several cheque actions fail offline. I found and fixed an infinite fetch loop on /plano.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Histórico tab", "issue": "Always shows '0 em aberto · Nenhuma dívida em aberto', even with 1 open cheque (R$1.000). historico.tsx:70 calls api.dividas(), which is stubbed in src/lib/api.ts:116 to return an empty list. A core tab is broken in offline mode.", "testID": "n/a", "priority": "HIGH"},
+      {"component": "Operação detail: Receber juros e prorrogar / Amortizar capital / Antecipado", "issue": "These modals and options still show, but their confirm actions call api.prorrogarCheque / amortizarCheque / quitarChequeAntecipado / receberJurosCheque / deletePagamentoCheque. In api.ts:71-86 these always reject with 'indisponível no modo offline', so the user can open these flows but never complete them.", "testID": "n/a", "priority": "HIGH"},
+      {"component": "Backup button and other Alert-based flows on web", "issue": "btn-backup calls Alert.alert with buttons. Alert.alert does nothing on react-native-web, so tapping it on web shows no menu and starts no download. The same applies to 'Marcar como Recebido' (operacao/[id].tsx:350) and 'Excluir operação'. Expect these to work on native; they cannot be used in the web preview.", "testID": "btn-backup", "priority": "LOW"},
+      {"component": "Nova: client typed but not picked", "issue": "Typing a new name without picking from the list saves the operation with client_name only. No client record is created (jurosa.clients.v1 stays empty), even though the hint says 'Continue digitando o nome completo para cadastrar um novo'.", "testID": "input-cliente-nome", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Leftover screens still call the backend", "issue": "These routes are still reachable by deep link and still fetch EXPO_PUBLIC_BACKEND_URL with auth headers: /auth (login UI), /admin, /plano, /relatorio (calls /api/dashboard, /api/dividas, /api/devedores, /api/dividas-pagas, /api/movimentos), /despesas, /movimentos, /notas. /emprestimos also still renders. They should be deleted or redirected. devedores.tsx, dividas-pagas.tsx and juros-mensal.tsx read stubbed empty data.", "affected_testIDs": []}
+    ],
+    "design_issues": [
+      {"screen": "Painel / Clientes", "issues": ["Singular/plural not handled: '1 cheques em aberto', '1 cheques · todos', '1 clientes cadastrados', '1 cadastrados'.", "A client card with no CPF shows '— · (91) 99999-9999'; the separator and placeholder should be hidden when CPF is empty.", "The 'Recebidos' value looks white rather than colors.success in the screenshot (to be checked)."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/test_reports/iteration_13.json"],
+  "action_items": [
+    "HIGH: Implement localdb.dividas() (open cheques sorted by due date, with total_aberto, total_vencido, qtd, items) and wire it to api.dividas so the Histórico tab works. Do the same for devedores, dividasPagas and jurosPorMes, or remove those screens.",
+    "HIGH: Implement offline versions of receberJurosCheque, prorrogarCheque, amortizarCheque and quitarChequeAntecipado in localdb, or hide those buttons and the 'Antecipado' option in operacao/[id].tsx.",
+    "MEDIUM: Delete or redirect the dead screens that still fetch the backend: auth, admin, plano, relatorio, despesas, movimentos, notas, (tabs)/emprestimos, emprestimo/[id].",
+    "MEDIUM: In Nova, create the client automatically in localdb when the user types a new name without picking one (or change the hint text).",
+    "LOW: On web, replace multi-button Alert.alert (backup menu, receive, delete) with a custom modal, or use window.confirm when Platform.OS==='web'.",
+    "LOW: localdb.todayISO() uses UTC (toISOString). In Brazil (UTC-3) after 21:00 it returns tomorrow's date for data_recebimento and the default data_operacao. Use the local date instead.",
+    "LOW: Fix singular/plural labels."
+  ],
+  "critical_code_review_comments": [
+    "src/lib/auth.tsx: the useAuth() fallback returned a new object with new function references on every render. Any screen with refreshUser in useCallback deps (plano.tsx:89) re-ran useFocusEffect forever; /plano sent about 96 /api/billing requests in 2.5s. FIXED by using a module-level FALLBACK_CTX constant; after the fix it sends 2 requests.",
+    "localdb importAll replaces data without checking the schema (any JSON with non-array clients becomes empty lists, which silently wipes data). Validate the payload before overwriting, and ideally keep a pre-import snapshot.",
+    "localdb read-modify-write is not atomic. Two concurrent writes (for example a double tap on save) can lose one of them. Low risk.",
+    "nova.tsx (1397 lines) and operacao/[id].tsx (1202 lines) are over 700 lines and should be split."
+  ],
+  "updated_files": ["/app/frontend/src/lib/auth.tsx"],
+  "success_rate": {"backend": "N/A (not tested per request)", "frontend": "100% of the 7 requested flows; extra checks found Histórico and cheque actions broken"},
+  "seed_data_creation": "None persisted. Data was created only in throwaway Playwright browser localStorage (TEST_Cliente Teste, TEST_Avulso). The backend DB was not touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The app is offline-only and data is in localStorage keys jurosa.clients.v1 and jurosa.operations.v1. Each browser_automation call starts with an empty localStorage, so seed through the UI in the same script. testIDs: btn-add-cliente, modal-cliente-nome/tel/salvar, input-cliente-nome, pick-cliente-{id}, input-taxa, input-valor-0 (type digits as cents, e.g. 100000 = 1.000,00), input-venc-0 (type DDMMYYYY), resumo-com-juros, btn-salvar, btn-toggle-hide, btn-backup. Alert.alert does nothing on web, so dialogs never appear.",
+  "rca_of_issue": "Histórico is empty because api.dividas is a stub returning items: [] (api.ts:116). The /plano request flood came from useAuth returning unstable function refs, which re-created the useCallback and re-triggered useFocusEffect."
+}
