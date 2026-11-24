@@ -23,6 +23,7 @@ App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso 
 - Juros de atraso (mora): localdb.moraSobre (mesma taxa/período/tipo da operação × dias de atraso). Entra no total devido do histórico, na cobrança ("X dias em atraso", valor original, juros de atraso, "Valor para hoje (data)") e no extrato (quadro Juros de atraso + colunas Atraso/Deve). Devedores/Painel ainda não somam mora.
 - Painel card "ESTE MÊS · CAIXA": juros recebidos no mês, despesas pagas no mês, resultado. Tela /resumo-mensal guarda cada mês separado (resumoMensalCalc: cheque recebido = juros no mês do recebimento; juros pagos/renovações pagas no mês do pagamento; despesas pagas no mês do pagamento).
 - Gráfico do caixa (src/components/CaixaChart.tsx) no topo de /resumo-mensal: barras lado a lado dos últimos 12 meses (verde = juros recebidos, vermelho = despesas) e totais +/−/=.
+- Renovação "+1 mês" (antes "+30 dias") em cheques e empréstimos: novo vencimento = mesmo dia do mês seguinte (25/12/2026 → 25/01/2027; 31/01 → 28/02). +15 dias continua somando dias. localdb.shiftVencimento; desfazer usa a diferença real anterior→novo (unshiftVencimento). Juros do período continuam = 1 mês de taxa.
 - Relatório do mês em PDF: botão "PDF" em cada mês de /resumo-mensal (logo GR, totais, tabela de juros recebidos com cliente/origem e de despesas pagas). resumoMensalCalc agora guarda itens_juros/itens_despesas. Compartilhamento centralizado em src/lib/pdfShare.ts (usado também no extrato do cliente).
 
 ## Regras recentes

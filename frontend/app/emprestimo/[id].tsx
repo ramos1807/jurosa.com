@@ -32,6 +32,7 @@ import {
   isoToBrDate,
   parseBRL,
 } from "@/src/lib/format";
+import { shiftVencimento } from "@/src/lib/localdb";
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
@@ -838,9 +839,7 @@ export default function EmprestimoDetalhe() {
               const j = emp.periodo_taxa === "mensal"
                 ? principal * (taxaPerc / 100) * (prorrogDias / 30)
                 : principal * (taxaPerc / 100) * prorrogDias;
-              const vAtual = new Date(`${emp.data_vencimento}T00:00:00`);
-              vAtual.setDate(vAtual.getDate() + prorrogDias);
-              const novoVencStr = `${String(vAtual.getDate()).padStart(2, "0")}/${String(vAtual.getMonth()+1).padStart(2,"0")}/${vAtual.getFullYear()}`;
+              const novoVencStr = isoToBrDate(shiftVencimento(emp.data_vencimento, prorrogDias));
               return (
                 <>
                   <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: space.md }}>
@@ -855,7 +854,7 @@ export default function EmprestimoDetalhe() {
                         style={[styles.suggestBtn, prorrogDias === d && { backgroundColor: "rgba(16,185,129,0.20)", borderColor: colors.primary, borderWidth: 2 }]}
                         onPress={() => setProrrogDias(d as 15 | 30)}
                       >
-                        <Text style={[styles.suggestText, prorrogDias === d && { color: colors.primary, fontSize: 14 }]}>+{d} dias</Text>
+                        <Text style={[styles.suggestText, prorrogDias === d && { color: colors.primary, fontSize: 14 }]}>{d === 30 ? "+1 mês" : `+${d} dias`}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>
@@ -878,7 +877,7 @@ export default function EmprestimoDetalhe() {
 
                   <View style={{ padding: 12, borderRadius: radius.md, backgroundColor: colors.inputBg, borderWidth: 1, borderColor: colors.border, marginBottom: space.md }}>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
-                      <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Juros (+{prorrogDias}d)</Text>
+                      <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Juros ({prorrogDias === 30 ? "+1 mês" : `+${prorrogDias}d`})</Text>
                       <Text style={{ color: colors.warning, fontFamily: "monospace", fontSize: 14, fontWeight: "700" }}>{formatBRL(j)}</Text>
                     </View>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>

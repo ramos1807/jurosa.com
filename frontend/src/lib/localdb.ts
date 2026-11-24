@@ -187,6 +187,39 @@ const diffDays = (a: Date, b: Date): number => {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const toISODate = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+// Novo vencimento ao renovar/pagar só juros:
+//  - 30 dias = mesmo dia do mês seguinte (25/12/2026 → 25/01/2027);
+//    se o mês não tiver o dia, usa o último dia (31/01 → 28/02).
+//  - Outros prazos (ex.: 15 dias) somam os dias normalmente.
+export const shiftVencimento = (iso: string, dias: number): string => {
+  const base = parseDate(iso);
+  if (Number(dias) === 30) {
+    const y = base.getFullYear();
+    const m = base.getMonth() + 1;
+    const last = new Date(y, m + 1, 0).getDate();
+    return toISODate(new Date(y, m, Math.min(base.getDate(), last)));
+  }
+  base.setDate(base.getDate() + Number(dias));
+  return toISODate(base);
+};
+
+// Desfaz um deslocamento de vencimento registrado no histórico.
+// Usa a diferença real (anterior → novo) quando disponível.
+const unshiftVencimento = (atual: string, entry: any, diasFallback: number): string => {
+  const d = parseDate(atual);
+  let delta = Number(diasFallback) || 0;
+  if (entry?.vencimento_anterior && entry?.vencimento_novo) {
+    delta = Math.round(
+      (parseDate(entry.vencimento_novo).getTime() - parseDate(entry.vencimento_anterior).getTime()) / 86400000,
+    );
+  }
+  d.setDate(d.getDate() - delta);
+  return toISODate(d);
+};
+
 // Juros "feitos" mês a mês (cheques + empréstimos):
 //  - Cheque: juros da operação contam no mês em que foi feita.
 //  - Empréstimo: juros contratados contam no mês em que foi feito; juros
@@ -799,10 +832,8 @@ export const localdb = {
     if (removed?.tipo === "rolagem") {
       // Rolagem: desfaz apenas a quantidade de dias dessa entrada específica
       // (importante quando há várias rolagens empilhadas).
-      if (removed.dias) {
-        const venc = parseDate(ch.vencimento);
-        venc.setDate(venc.getDate() - Number(removed.dias));
-        ch.vencimento = venc.toISOString().slice(0, 10);
+      if (removed.dias || removed.vencimento_novo) {
+        ch.vencimento = unshiftVencimento(ch.vencimento, removed, Number(removed.dias));
       } else if (removed.vencimento_anterior) {
         // Fallback: se por algum motivo não tiver `dias`, volta pro anterior.
         ch.vencimento = removed.vencimento_anterior;
@@ -851,9 +882,7 @@ export const localdb = {
     );
 
     const vencAnterior = ch.vencimento;
-    const venc = parseDate(ch.vencimento);
-    venc.setDate(venc.getDate() + dias);
-    ch.vencimento = venc.toISOString().slice(0, 10);
+    ch.vencimento = shiftVencimento(ch.vencimento, dias);
 
     ch.juros_pagamentos = ch.juros_pagamentos || [];
 
@@ -1732,18 +1761,20 @@ export const localdb = {
     if (pago <= 0) throw new Error("Nada a receber");
     e.juros_pago = round2((e.juros_pago || 0) + pago);
     e.juros_pagamentos = e.juros_pagamentos || [];
+    const vencAntes = e.data_vencimento;
+    if (prazoExtra && prazoExtra > 0) {
+      e.data_vencimento = shiftVencimento(e.data_vencimento, prazoExtra);
+      e.prazo_dias = (e.prazo_dias || 0) + prazoExtra;
+    }
     e.juros_pagamentos.push({
       valor: pago,
       data: todayISO(),
       tipo: "juros",
       prazo_extra: prazoExtra || 0,
+      ...(prazoExtra && prazoExtra > 0
+        ? { vencimento_anterior: vencAntes, vencimento_novo: e.data_vencimento }
+        : {}),
     });
-    if (prazoExtra && prazoExtra > 0) {
-      const venc = parseDate(e.data_vencimento);
-      venc.setDate(venc.getDate() + prazoExtra);
-      e.data_vencimento = venc.toISOString().slice(0, 10);
-      e.prazo_dias = (e.prazo_dias || 0) + prazoExtra;
-    }
     list[idx] = e;
     await setList(K_EMPRESTIMOS, list);
     return e;
@@ -1766,9 +1797,7 @@ export const localdb = {
       e.periodo_taxa,
     );
     const vencAnterior = e.data_vencimento;
-    const venc = parseDate(e.data_vencimento);
-    venc.setDate(venc.getDate() + dias);
-    e.data_vencimento = venc.toISOString().slice(0, 10);
+    e.data_vencimento = shiftVencimento(e.data_vencimento, dias);
     e.prazo_dias = (e.prazo_dias || 0) + dias;
     e.juros_pagamentos = e.juros_pagamentos || [];
     if (pagarAgora) {
@@ -1812,11 +1841,9 @@ export const localdb = {
     const removed = arr.splice(pidx, 1)[0];
     const val = Number(removed?.valor || 0);
     if (removed?.tipo === "rolagem") {
-      if (removed.dias) {
-        const venc = parseDate(e.data_vencimento);
-        venc.setDate(venc.getDate() - Number(removed.dias));
-        e.data_vencimento = venc.toISOString().slice(0, 10);
-        e.prazo_dias = Math.max(0, (e.prazo_dias || 0) - Number(removed.dias));
+      if (removed.dias || removed.vencimento_novo) {
+        e.data_vencimento = unshiftVencimento(e.data_vencimento, removed, Number(removed.dias));
+        e.prazo_dias = Math.max(0, (e.prazo_dias || 0) - Number(removed.dias || 0));
       } else if (removed.vencimento_anterior) {
         e.data_vencimento = removed.vencimento_anterior;
       }
@@ -1828,9 +1855,7 @@ export const localdb = {
     } else if (removed?.tipo === "juros") {
       e.juros_pago = round2(Math.max(0, (e.juros_pago || 0) - val));
       if (removed.prazo_extra && removed.prazo_extra > 0) {
-        const venc = parseDate(e.data_vencimento);
-        venc.setDate(venc.getDate() - Number(removed.prazo_extra));
-        e.data_vencimento = venc.toISOString().slice(0, 10);
+        e.data_vencimento = unshiftVencimento(e.data_vencimento, removed, Number(removed.prazo_extra));
         e.prazo_dias = Math.max(
           0,
           (e.prazo_dias || 0) - Number(removed.prazo_extra),
