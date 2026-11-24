@@ -1,0 +1,15 @@
+{
+  "summary": "Iteration 22: frontend retest of the iteration_21 HIGH bug at localhost:3000, 390x844, with localStorage cleared and PIN 1234 preseeded. FIXED: PinGate now mounts the lock Modal only while locked. Its portal is now the last child of body (body order: DIV, SCRIPT, DIV, APORTE, LOCK). With the Registrar aporte sheet open, the simulated 6-min absence relocks and the lock renders on top. Checked with elementFromPoint and non-force clicks: mov-valor and mov-salvar are blocked, and pin-key-1 is reachable. Entering 1234 unlocks, the aporte sheet is kept, and mov-valor is usable again. Regression PASS: on reload the lock shows, wrong PIN 9999 shows 'PIN incorreto, tente de novo', and 1234 unlocks. No pageerrors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [], "react_native_issues": []},
+  "test_report_links": [".screenshots/relock.png", ".screenshots/after_unlock.png"],
+  "action_items": [],
+  "critical_code_review_comments": ["PinGate.tsx:88-113 conditional Modal mount is correct; minor: inner JSX indentation inside {locked && (...)} is off (cosmetic only)."],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% (2/2 requested items pass)"},
+  "seed_data_creation": "Browser localStorage only: jurosa_pin_salt='testsalt', jurosa_pin_hash for PIN 1234. No server data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Relock simulation: override document.hidden/visibilityState, dispatch visibilitychange (hidden), offset Date.now by +6 min, then dispatch visibilitychange (visible). The mov-valor mask formats typed '10' as '0,10' (cents-style input). This is expected.",
+  "rca_of_issue": "Resolved. The always-mounted RNW Modal had reserved an early portal position in the DOM. Mounting it on lock appends its portal last, so it stacks above the open Modals."
+}

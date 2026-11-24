@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { installOfflineFetchShim } from "@/src/lib/offline-fetch-shim";
+import { PinGate } from "@/src/components/PinGate";
 
 // Activate the offline fetch shim exactly once, before any screen can run.
 installOfflineFetchShim();
@@ -24,7 +25,9 @@ export default function RootLayout() {
 
   return (
     <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
-      <Stack screenOptions={{ headerShown: false }} />
+      <PinGate>
+        <Stack screenOptions={{ headerShown: false }} />
+      </PinGate>
     </KeyboardProvider>
   );
 }

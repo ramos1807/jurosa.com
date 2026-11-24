@@ -199,6 +199,23 @@ export default function Dashboard() {
                 />
               </TouchableOpacity>
               <TouchableOpacity
+                onPress={() => router.push("/seguranca")}
+                hitSlop={4}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: colors.surface,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+                testID="btn-seguranca"
+              >
+                <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+              <TouchableOpacity
                 onPress={onLogout}
                 style={{
                   width: 40,

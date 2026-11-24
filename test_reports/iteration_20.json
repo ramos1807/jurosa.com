@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 20: frontend-only test of PIN lock + Juros por Mês chart (offline app, localhost:3000 at 390x844, localStorage cleared, browser date 24/11/2026). The 8 requested flows PASS, but there is 1 HIGH security bug: RN <Modal>s render above the PIN lock overlay. (1) The Painel btn-seguranca opens /seguranca. (2) Create PIN with a mismatched confirm (1234/5678) shows 'Os PINs não batem...' and returns to the 'Digite o novo PIN' step, and nothing is stored. Then 1234/1234 saves it (seg-msg shown, the hash and salt are stored, and Trocar/Remover appear). (3) On reload the pin-lock-screen shows. A wrong PIN shows 'PIN incorreto, tente de novo' and the error clears on the next key. The correct PIN unlocks and the app can be used. (4) Trocar: a wrong current PIN shows 'PIN atual incorreto' and stays on the step. The correct one leads to new and then confirm. After reload the old PIN 1234 is rejected and the new 5678 unlocks. (5) Remover: a wrong PIN is rejected and the hash is kept. The correct PIN removes all 3 keys, and after reload the app opens without the lock. (6) The 'Esqueceu o PIN?...' text is present. (7) The 5-min lock was simulated with visibilitychange + Date.now offset: 2 min away does not lock, 6 min away locks. (8) Biometrics on web: 'Indisponível aqui...' is shown, the switch input is disabled, clicking does not set jurosa_pin_bio, and there is no bio key on the lock pad. (9) Chart: seeded 5 loans and 4 cheque ops across months, including 2 outside the window (2025-10 and 2025-11). Result: 12 bars Dez/25 to Nov/26, with Nov highlighted (orange, weight 800). Stacking is correct: empréstimo is orange rgb(255,107,53) and cheque is purple rgb(129,140,248). Heights are proportional (max 260 → 140px; Sep 200 → 107.7px and 60 → 32.3px). The chart header shows R$ 645,00, which is the correct sum of the last 12 months. The out-of-window data is excluded but is counted in the summary R$ 1.445,00. The chart is hidden when there is no data and the empty state shows. (10) There were zero /api network calls in all runs and no pageerrors. BUG: with the Painel 'Registrar aporte' modal open, the 5-min lock fires but the modal stays on top of the lock screen, and its input and the Confirmar button stay clickable (verified via elementFromPoint and a non-force click). No deprecated Expo packages.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PinGate lock overlay vs RN Modal", "issue": "SECURITY: the lock overlay is a plain absolute View (zIndex 999) inside the root. Any RN <Modal> that is open (Painel btn-aporte/retirada/despesa sheet, and modals in operacao/[id], emprestimo/[id], clientes, notas, despesas, dividas-pagas) renders ABOVE the lock after the 5-min relock. Its content is visible and its inputs/buttons can be used without the PIN. Reproduced on web. On native this is even more certain, because Modal is a separate native window. Reference: /app/frontend/src/components/PinGate.tsx:86-101", "testID": "pin-lock-screen", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Painel", "issues": ["btn-seguranca touch target is 40x40 (<44 min)"]},
+      {"screen": "Lock screen", "issues": ["jurosa-logo.png shows a visible dark square background behind the logo on the #0a0a0a bg (minor)"]},
+      {"screen": "Juros por Mês chart", "issues": ["Bar value labels are fontSize 9 and month labels fontSize 10, which is hard to read on mobile (suggest >=11)", "The chart is rendered when meses.length>0 even if all data is older than 12 months. That gives an all-empty chart with R$ 0,00. Better to hide it when total12 === 0 (JurosChart.tsx / juros-mensal.tsx:107)"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "HIGH: Render the PIN lock inside an RN <Modal visible={locked} animationType='none' transparent={false} statusBarTranslucent onRequestClose={() => {}}> so it stacks above any already-open screen Modals and blocks Android back. Alternatively, close all modals on lock. Then retest: open Painel btn-aporte, trigger the 5-min relock, and the modal must not be usable.",
+    "Increase the btn-seguranca hit area to 44x44 (or add hitSlop).",
+    "Optional: hide JurosChart when the last-12-month total is 0, and bump the chart label font sizes.",
+    "Optional privacy: on native, blur or cover the screen on AppState 'inactive'/'background' so the app switcher snapshot does not show financial data."
+  ],
+  "critical_code_review_comments": [
+    "PinGate.tsx: the lock overlay is a sibling View. It is covered by RN Modal windows (see ui_bugs). BackHandler is not blocked while locked (Android back would pop the stack underneath, but the overlay stays).",
+    "pin.ts: SHA-256 + random UUID salt is fine for an offline 4-digit PIN. Web stores it in localStorage, which is acceptable for preview only. There is no attempt limit or backoff on wrong PINs. That is acceptable given the product choice, but worth noting.",
+    "seguranca.tsx: the flows are correct. The back button during a step returns to the menu without leaving the screen (good).",
+    "JurosChart: the 12-month window, stacking and proportional heights are correct. The 'isNow' highlight relies on index 11 (current month), which is correct."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "95% (all requested flows pass; 1 HIGH security edge case with open modals)"},
+  "seed_data_creation": "Browser localStorage only (cleared at start): TEST_Loan_L1..L5 in jurosa.emprestimos.v1 and TEST_Cheq_O1..O4 in jurosa.operations.v1; PIN hash/salt keys. No server data touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Browser date 24/11/2026. PIN keys in localStorage: jurosa_pin_hash = sha256(`${salt}:${pin}`) hex, jurosa_pin_salt, jurosa_pin_bio. You can preseed them via Python hashlib to skip the UI. 5-min relock simulation: override document.hidden/visibilityState, dispatch visibilitychange (hidden), set Date.now offset +6 min, then dispatch visibilitychange (visible). Modal bypass repro: unlock, tap btn-aporte (mov-valor input), trigger the relock, then a non-force click on mov-valor succeeds. Chart bars: chart-bar-YYYY-MM; children[0]=value, [1]=stack segments, [2]=month label.",
+  "rca_of_issue": "On RN, <Modal> is presented in its own native window/portal above the root view hierarchy. PinGate's overlay is just an absolutely positioned View inside the root, so its zIndex cannot surpass a Modal. Mitigation: present the lock itself as a Modal (it is mounted last, so it sits on top) or dismiss the open modals when locking."
+}

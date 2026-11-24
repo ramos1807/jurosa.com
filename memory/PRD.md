@@ -21,6 +21,8 @@ App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso 
 - Juros do mês = juros de cheques + empréstimos feitos no mês + renovações pagas no mês (sem contar em dobro). Tela Juros por Mês guarda o histórico mês a mês.
 - Versão app.json: 1.0.8
 - Teclado: formulário Novo Empréstimo rola até o campo (KeyboardAwareScrollView); folhas Editar/Amortizar sobem acima do teclado (KeyboardAvoidingView).
+- PIN de 4 dígitos (tela /seguranca, botão 🔒 no Painel): pede ao abrir e após 5 min fora; digital/rosto opcional (só APK); sem recuperação. Hash SHA-256+sal no SecureStore. Trava é um Modal (fica por cima de outras janelas).
+- Gráfico de barras dos últimos 12 meses (cheques roxo + empréstimos laranja) no topo da tela Juros por Mês.
 
 ## Arquitetura
 - Todas as rotas da API antiga agora delegam para `src/lib/localdb.ts` (AsyncStorage)

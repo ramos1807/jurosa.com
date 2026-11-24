@@ -14,7 +14,8 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSContactsUsageDescription": "Importar clientes da sua agenda de contatos"
+        "NSContactsUsageDescription": "Importar clientes da sua agenda de contatos",
+        "NSFaceIDUsageDescription": "Desbloquear o app com seu rosto"
       },
       "bundleIdentifier": "com.emergent.mobileforge.kgrqq8"
     },
@@ -26,7 +27,9 @@
       "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
-        "android.permission.READ_CONTACTS"
+        "android.permission.READ_CONTACTS",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ],
       "package": "app.emergent.mobileforge381c278aca7"
     },
@@ -54,6 +57,12 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Desbloquear o app com seu rosto"
+        }
+      ],
       "expo-web-browser",
       "expo-notifications",
       "expo-iap"

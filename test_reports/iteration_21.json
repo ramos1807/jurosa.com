@@ -1,0 +1,27 @@
+{
+  "summary": "Iteration 21: frontend retest of the iteration_20 HIGH bug, run at localhost:3000, 390x844, with localStorage cleared and browser date 24/11/2026. The HIGH bug is NOT fixed on web, and it is now worse. Moving the lock into its own <Modal> did not help: the open 'Registrar aporte' sheet still renders above the lock after the 5-min relock. The mov-valor input and the mov-salvar (Confirmar) button can still be clicked without the PIN (checked with elementFromPoint and a non-force click). New problem: the aporte sheet's backdrop now covers the PIN pad. Clicks on pin-key-* are blocked ('subtree intercepts pointer events'), so the user cannot unlock at all without reloading. RCA confirmed: react-native-web's ModalPortal appends its portal div to document.body on the Modal's FIRST render and keeps it, even while visible=false. Every Modal has zIndex 9999. PinGate mounts first, so its portal div comes earlier in the DOM than any screen Modal, and later Modals stack on top of it. I verified a fix by applying it temporarily: mount the lock Modal only while locked ({locked && <Modal visible ...>}). The lock then sits on top, mov-valor is blocked, the correct PIN unlocks, and the aporte sheet is kept. I REVERTED that change, so the main agent must apply it. Quick regressions PASS: on reload with a PIN the lock shows, a wrong PIN shows 'PIN incorreto, tente de novo', and 1234 unlocks. Chart PASS: with only data older than 12 months (2025-09, 2025-03) the juros-chart is not rendered, while the list and total R$ 150,00 still show. With recent data (Nov/26 80, Ago/26 40) the chart shows 12 bars Dez–Nov and a header of R$ 120,00. Label fonts are 10px (value) and 11px (month). btn-seguranca has hitSlop=4, giving a 48px effective target. No pageerrors and 0 /api calls. No deprecated Expo packages.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PinGate lock Modal vs screen Modals (web)", "issue": "SECURITY + DEADLOCK: after the relock, the already-open Painel aporte sheet stays above the lock. Its inputs and Confirmar can be used, and its backdrop blocks the pin-key-* buttons, so the user cannot unlock without reloading. Cause: RNW ModalPortal creates its body-level div on first mount and never moves it. PinGate's Modal mounts at app start (visible=false), so its div is the earliest in the DOM, and all Modals share zIndex 9999. Reference: /app/frontend/src/components/PinGate.tsx:88-111", "testID": "pin-lock-screen", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "HIGH: In PinGate.tsx render the lock Modal conditionally: `{locked && (<Modal visible animationType=\"none\" transparent={false} statusBarTranslucent navigationBarTranslucent onRequestClose={() => {}}> ... </Modal>)}`. Mounting it on lock appends its portal last in document.body, so it stacks above any open Modal. On native, a newly presented Modal also stacks on top. I verified this fix in this iteration and then reverted it."
+  ],
+  "critical_code_review_comments": [
+    "PinGate.tsx: an always-mounted <Modal visible={locked}> on react-native-web reserves its portal position at first mount. That is why the screen Modals opened later win the stacking order.",
+    "JurosChart.tsx: `if (total12 <= 0) return null` works. The fonts were bumped to 10/11 as requested."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "67% (2/3 requested items pass; the HIGH modal-overlay bug is still open)"},
+  "seed_data_creation": "Browser localStorage only (cleared): PIN 1234 preseeded with salt 'testsalt'; TEST_Loan_OLD1/OLD2/NEW1/NEW2 in jurosa.emprestimos.v1. No server data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Preseed the PIN: localStorage jurosa_pin_salt='testsalt', jurosa_pin_hash=ef1fbc9ca8d7572e8ff4bc3497df9afe1b858125a0a3af63a06c93dbc345411e (PIN 1234). Relock simulation: override document.hidden/visibilityState, dispatch visibilitychange (hidden), offset Date.now by +6 min, then dispatch visibilitychange (visible). Repro: unlock, click btn-aporte, relock, then do a non-force click on mov-valor or pin-key-1. Inspect stacking with Array.from(document.body.children) to see the portal order.",
+  "rca_of_issue": "react-native-web Modal always renders ModalPortal, which runs document.body.appendChild(div) on first render and removes it only on unmount. PinGate's Modal is mounted before any screen Modal, so its portal div comes first in the DOM. All ModalContent elements use position fixed with zIndex 9999, so the later aporte portal paints above the lock and catches pointer events. Mitigation: mount the lock Modal only when locked (verified), or close the open Modals when locking."
+}

@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
+import { JurosChart } from "@/src/components/JurosChart";
 
 type Item = {
   tipo: "cheque" | "emprestimo";
@@ -102,6 +103,9 @@ export default function JurosMensalScreen() {
           sections={sections as any}
           keyExtractor={(it: any, i) => `${it.tipo}-${it.cliente}-${it.data}-${i}`}
           contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
+          ListHeaderComponent={
+            (data?.meses.length ?? 0) > 0 ? <JurosChart meses={data!.meses} /> : null
+          }
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
