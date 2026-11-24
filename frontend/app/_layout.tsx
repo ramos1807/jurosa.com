@@ -4,6 +4,10 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useEffect } from "react";
 
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
+import { installOfflineFetchShim } from "@/src/lib/offline-fetch-shim";
+
+// Activate the offline fetch shim exactly once, before any screen can run.
+installOfflineFetchShim();
 
 SplashScreen.preventAutoHideAsync();
 

@@ -44,7 +44,9 @@ const emptyCheque = (): ChequeDraft => ({ observacao: "", valorText: "", vencime
 export default function NovaOperacao() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tipo?: string }>();
-  const [tipo, setTipo] = useState<"escolher" | "cheque">("cheque");
+  const [tipo, setTipo] = useState<"escolher" | "cheque">(
+    params.tipo === "cheque" ? "cheque" : "escolher",
+  );
   const [autoRestore, setAutoRestore] = useState(false);
   const [draftInfo, setDraftInfo] = useState<{
     cliente: string;

@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 17: frontend-only retest of the offline Juro.SA fixes from iteration 16, at 390x844 on localhost:3000 with localStorage cleared. 6 of 7 requested features pass. Zero /api or emergentagent network requests were seen in any run. PASS: (1) Painel after an Aporte of R$500 plus a loan of R$1000 at 10% a.m. for 30d shows Saldo disponível -R$500, Capital na rua R$1.000, A receber R$1.100, Patrimônio R$600 and an APORTES card of R$500. (2) A despesa saved with 'Já está paga' is stored with pago:true and still shows PAGO after reload. Saldo drops to -R$600 and the DESPESAS card shows R$100. (3) /relatorio shows real values (Saldo -600, Aportes 500, Despesas pagas 100, Devedores 1, Juros a receber 100), with no 503. (4) A loan with a newly typed client name ('TEST_Cliente Novo') creates the client, which then appears in the Clientes tab. (5) Regression: a cheque operation (1000 at 5%) saves, opens /operacao/:id and appears in Histórico before and after reload. (6) Data persists across reloads. FAIL: (7) In the recurring despesa flow, the shim's DELETE ?escopo=futuras works when called directly through fetch: it deleted only the targeted fixo series from that date on and kept another series with later dates. But this is NOT reachable from the UI. The delete modal only shows 'Excluir' because despesas.tsx checks serie_id/serie_tipo, which are never set. 'Parcelado' with qty 3 creates only 1 despesa, because the UI sends repete='parcelado' while the shim checks 'parcelas'. 'Fixo' ignores the quantity and always creates 12. New finding: A receber / Patrimônio double-count cheque juros. No deprecated Expo packages were found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Despesas > Parcelado", "issue": "Picking 'Parcelado' with qty 3 creates only 1 despesa (seen in localStorage). despesas.tsx:151 sends repete='parcelado', but offline-fetch-shim.ts:56/62 only creates installments when repete==='parcelas'. The parcela qtd_parcelas/parcela_num fields are also saved as null.", "testID": "desp-repete", "priority": "HIGH"},
+      {"component": "Despesas > delete modal 'Apagar esta + futuras'", "issue": "Never shown. For every series item the modal shows only 'Excluir' (del-confirm), so it deletes just one item and leaves the rest of the series orphaned. despesas.tsx:811/820/830 checks confirmDel.serie_id/serie_tipo, but localdb/shim movimentos only carry parent_id/repete. The shim DELETE escopo=futuras logic is correct when called directly.", "testID": "del-futuras", "priority": "HIGH"},
+      {"component": "Despesas > Fixo (mensal)", "issue": "The quantity is ignored. Qty 3 created 12 entries, because offline-fetch-shim.ts:80-98 hard-codes 11 extra months. The UI hint says 'Cria N despesas mensais'.", "testID": "desp-qtd-parcelas", "priority": "MEDIUM"},
+      {"component": "Painel > A receber (capital + juros) / Patrimônio total", "issue": "Cheque juros are counted twice. A cheque with face R$1000, juros R$50 and R$950 paid out shows A receber R$1.050 and Patrimônio R$100. The expected values are R$1.000 and R$50. The cause is localdb.ts:855-860: valor_a_receber_bruto adds saldo_a_receber (the cheque face, which already includes the juros) plus juros_a_receber (the cheque juros).", "testID": "a-receber-bruto", "priority": "MEDIUM"},
+      {"component": "Painel/Relatório > Juros do mês", "issue": "Still R$100 right after a loan is created with nothing received. localdb.ts:794 adds juros_total for loans created this month, but the label says juros realizados. This was carried over from iteration 16.", "testID": "juros-mes", "priority": "MEDIUM"},
+      {"component": "Relatório > Despesas a pagar / Despesas (operações)", "issue": "'Despesas a pagar' is always R$0 even with unpaid despesas, because dashboard() does not return mov_despesa_a_pagar. 'Despesas (operações)' (despesas_total) already includes the paid movimento despesas (localdb.ts:823), so it repeats the 'Despesas pagas' row. In buildText (relatorio.tsx:52), despesas_total + mov_despesa double-counts them.", "testID": "rel-share", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Painel", "issues": ["Duplicate testID 'saldo-disponivel' (index.tsx:300 and 343).", "In the 'Disponível em caixa' row (index.tsx:343) the value is always colors.primary, even when negative (-R$500). The big card correctly uses red."]},
+      {"screen": "Despesas header", "issues": ["The 'A pagar:' / 'Pagas:' labels wrap onto 2 lines next to the month arrows, with a stray '·' separator in the middle."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/painel1.png", ".screenshots/desp_list.png", ".screenshots/desp_del.png", ".screenshots/relatorio.png", ".screenshots/historico.png"],
+  "action_items": [
+    "offline-fetch-shim.ts POST /api/movimentos: treat repete==='parcelado' (what the UI sends) the same as 'parcelas', create qtd installments and set qtd_parcelas/parcela_num.",
+    "Fixo: use qtd_parcelas (default 12) instead of a hard-coded 11 extra months.",
+    "Expose series info to despesas.tsx. In GET /api/movimentos (shim) map serie_id = parent_id || (repete ? id : null) and serie_tipo = repete, or change despesas.tsx to use parent_id/repete. This makes 'Apagar só esta' / 'Apagar esta + futuras' appear.",
+    "localdb.dashboard(): remove the cheque juros_a_receber from valor_a_receber_bruto, because the cheque face already includes the juros.",
+    "localdb.dashboard(): return mov_despesa_a_pagar (sum of unpaid despesa movimentos). Stop adding mov despesas into despesas_total, or rename/hide the duplicate Relatório row.",
+    "Make Juros do mês count only realized juros (juros_pago, quitações, cheques recebidos) in the current month.",
+    "Minor: setMonth overflow (a due date on the 31st jumps a month) and toISOString UTC shift in the shim installment dates. Use local Y-M-D formatting and clamp the day."
+  ],
+  "critical_code_review_comments": [
+    "despesas.tsx (1257 lines), localdb.ts (1807 lines) and index.tsx (716 lines) exceed 700 lines. Consider splitting them.",
+    "despesas.tsx/notas.tsx/movimentos.tsx/relatorio.tsx still call fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/...`) through the shim. If EXPO_PUBLIC_BACKEND_URL is ever undefined, the URL becomes 'undefined/api/...', which parses to path '/undefined/api/...' and bypasses the shim. Prefer calling localdb/api.ts directly.",
+    "Deleting the first item of a fixo series with 'Excluir' leaves the 11 children orphaned. Their parent_id points to a deleted id, so a later delete with escopo=futuras still works by parent_id, but the root is gone."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (offline app)", "frontend": "86% (6/7 requested features pass)"},
+  "seed_data_creation": "Only in browser localStorage of the ephemeral Playwright context (TEST_ prefixed). No server data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Offline app: everything is in localStorage keys jurosa.*.v1. The Painel aporte modal (btn-aporte) needs about 1s after opening for the slide animation before mov-salvar is clickable. The shim can be tested directly with page.evaluate(fetch('https://x/api/movimentos/<id>?escopo=futuras',{method:'DELETE'})). To create a cheque: Nova > choose-cheque > input-cliente-nome, input-taxa, input-valor-0, input-venc-0 (DDMMYYYY) > btn-salvar.",
+  "rca_of_issue": "Parcelado: value mismatch between the UI ('parcelado') and the shim ('parcelas'). Futuras option hidden: the UI depends on server-era fields serie_id/serie_tipo that the offline model renamed to parent_id/repete. A receber double count: cheque face value = líquido + juros, yet valor_a_receber_bruto adds the cheque juros again."
+}

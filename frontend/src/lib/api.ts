@@ -1,45 +1,27 @@
-// Offline-only wrapper. Delegates to localdb. Keeps same signatures/types as
-// before so existing screens keep compiling. All loan/billing endpoints are
-// stubbed out — the app now only handles check-exchange operations locally.
+// Offline-only wrapper. Delegates to localdb. Keeps same signatures as the
+// previous online API so existing screens compile without refactoring.
+// All loan, expense, notes, cash-flow endpoints now run locally.
 
 import { localdb, calcularJuros } from "./localdb";
 
-export type { Cheque, Client, Operacao, DashboardStats } from "./localdb";
+export type {
+  Cheque,
+  Client,
+  Operacao,
+  Emprestimo,
+  Despesa,
+  Nota,
+  Movimento,
+  DashboardStats,
+} from "./localdb";
 export { calcularJuros };
 
-// Legacy auth-token helpers (no-op in offline mode)
+// Legacy auth helpers (no-op in offline mode)
 export const setAuthToken = (_token: string | null) => {};
 export const getAuthToken = () => null;
 
 // Premium guard never fires offline
 export const isPremiumRequiredError = (_e: unknown): boolean => false;
-
-// Loan placeholder type (kept so emprestimo/* screens still compile while unused)
-export type Emprestimo = {
-  id: string;
-  client_id?: string | null;
-  client_name?: string;
-  valor_principal: number;
-  taxa: number;
-  periodo_taxa: "mensal" | "diaria";
-  tipo_juros: "simples" | "composto";
-  data_emprestimo: string;
-  prazo_dias: number;
-  data_vencimento: string;
-  juros_total: number;
-  valor_total: number;
-  despesa?: number;
-  observacoes?: string;
-  status: "aberto" | "quitado";
-  data_quitacao?: string | null;
-  created_at: string;
-  juros_pago?: number;
-  juros_pendente?: number;
-  juros_pagamentos?: any[];
-};
-
-const notSupported = (op: string) =>
-  Promise.reject(new Error(`${op} indisponível no modo offline`));
 
 export const api = {
   // ---------------- Clients ----------------
@@ -66,8 +48,6 @@ export const api = {
   receberCheque: (opId: string, idx: number) => localdb.receberCheque(opId, idx),
   devolverCheque: (opId: string, idx: number) =>
     localdb.devolverCheque(opId, idx),
-
-  // Advanced cheque flows
   receberJurosCheque: (opId: string, idx: number, valor?: number) =>
     localdb.receberJurosCheque(opId, idx, valor),
   prorrogarCheque: (
@@ -88,39 +68,72 @@ export const api = {
   // ---------------- Dashboard ----------------
   dashboard: () => localdb.dashboard(),
 
-  // ---------------- Loans (offline: feature disabled) ----------------
-  calcEmprestimo: (_body: any) => notSupported("Empréstimos"),
-  listEmprestimos: async (): Promise<Emprestimo[]> => [],
-  getEmprestimo: (_id: string) => notSupported("Empréstimo"),
-  createEmprestimo: (_body: any) => notSupported("Empréstimos"),
-  quitarEmprestimo: (_id: string) => notSupported("Empréstimos"),
-  reabrirEmprestimo: (_id: string) => notSupported("Empréstimos"),
-  deleteEmprestimo: (_id: string) => notSupported("Empréstimos"),
-  amortizarEmprestimo: (_id: string, _valor: number) =>
-    notSupported("Empréstimos"),
-  deleteAmortizacaoEmprestimo: (_id: string, _idx: number) =>
-    notSupported("Empréstimos"),
-  editEmprestimo: (_id: string, _body: any) => notSupported("Empréstimos"),
+  // ---------------- Loans ----------------
+  calcEmprestimo: (body: Parameters<typeof localdb.calcEmprestimo>[0]) =>
+    localdb.calcEmprestimo(body),
+  listEmprestimos: () => localdb.listEmprestimos(),
+  getEmprestimo: (id: string) => localdb.getEmprestimo(id),
+  createEmprestimo: (body: Parameters<typeof localdb.createEmprestimo>[0]) =>
+    localdb.createEmprestimo(body),
+  editEmprestimo: (
+    id: string,
+    body: Parameters<typeof localdb.editEmprestimo>[1],
+  ) => localdb.editEmprestimo(id, body),
+  deleteEmprestimo: (id: string) => localdb.deleteEmprestimo(id),
+  quitarEmprestimo: (id: string) => localdb.quitarEmprestimo(id),
+  reabrirEmprestimo: (id: string) => localdb.reabrirEmprestimo(id),
+  amortizarEmprestimo: (id: string, valor: number) =>
+    localdb.amortizarEmprestimo(id, valor),
+  deleteAmortizacaoEmprestimo: (id: string, aidx: number) =>
+    localdb.deleteAmortizacaoEmprestimo(id, aidx),
   receberJurosEmprestimo: (
-    _id: string,
-    _prazoExtra?: number,
-    _valor?: number,
-  ) => notSupported("Empréstimos"),
-  prorrogarEmprestimo: (_id: string, _dias: 15 | 30, _pagarAgora: boolean) =>
-    notSupported("Empréstimos"),
-  deletePagamentoEmprestimo: (_eid: string, _idx: number) =>
-    notSupported("Empréstimos"),
-  zerarJurosPendenteEmprestimo: (_eid: string) => notSupported("Empréstimos"),
+    id: string,
+    prazoExtra?: number,
+    valor?: number,
+  ) => localdb.receberJurosEmprestimo(id, prazoExtra, valor),
+  prorrogarEmprestimo: (id: string, dias: 15 | 30, pagarAgora: boolean) =>
+    localdb.prorrogarEmprestimo(id, dias, pagarAgora),
+  deletePagamentoEmprestimo: (eid: string, idx: number) =>
+    localdb.deletePagamentoEmprestimo(eid, idx),
+  zerarJurosPendenteEmprestimo: (eid: string) =>
+    localdb.zerarJurosPendenteEmprestimo(eid),
 
-  // ---------------- Reports / Cashflow ----------------
+  // ---------------- Despesas ----------------
+  listDespesas: () => localdb.listDespesas(),
+  createDespesa: (body: Parameters<typeof localdb.createDespesa>[0]) =>
+    localdb.createDespesa(body),
+  updateDespesa: (
+    id: string,
+    body: Parameters<typeof localdb.updateDespesa>[1],
+  ) => localdb.updateDespesa(id, body),
+  deleteDespesa: (id: string) => localdb.deleteDespesa(id),
+  pagarDespesa: (id: string) => localdb.pagarDespesa(id),
+
+  // ---------------- Notas ----------------
+  listNotas: () => localdb.listNotas(),
+  createNota: (body: Parameters<typeof localdb.createNota>[0]) =>
+    localdb.createNota(body),
+  updateNota: (id: string, body: Parameters<typeof localdb.updateNota>[1]) =>
+    localdb.updateNota(id, body),
+  deleteNota: (id: string) => localdb.deleteNota(id),
+
+  // ---------------- Movimentos ----------------
+  listMovimentos: () => localdb.listMovimentos(),
+  criarMovimento: (body: Parameters<typeof localdb.criarMovimento>[0]) =>
+    localdb.criarMovimento(body),
+  updateMovimento: (
+    id: string,
+    body: Parameters<typeof localdb.updateMovimento>[1],
+  ) => localdb.updateMovimento(id, body),
+  deleteMovimento: (id: string) => localdb.deleteMovimento(id),
+
+  // ---------------- Reports ----------------
   dividas: () => localdb.dividas(),
   dividasPagas: () => localdb.dividasPagas(),
   devedores: () => localdb.devedores(),
   jurosPorMes: () => localdb.jurosPorMes(),
 
-  criarMovimento: (_body: any) => notSupported("Movimentos de caixa"),
-
-  // ---------------- Push notifications / IAP (disabled) ----------------
+  // ---------------- Push / IAP (disabled offline) ----------------
   registerPush: async (_body: any) => ({ ok: false, reason: "offline" }),
   notifyDue: async (_user_id: string) => ({ ok: false, reason: "offline" }),
 

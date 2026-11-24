@@ -47,6 +47,75 @@ export type Operacao = {
   created_at: string;
 };
 
+export type Emprestimo = {
+  id: string;
+  client_id?: string | null;
+  client_name?: string;
+  valor_principal: number;
+  taxa: number;
+  periodo_taxa: "mensal" | "diaria";
+  tipo_juros: "simples" | "composto";
+  data_emprestimo: string;
+  prazo_dias: number;
+  data_vencimento: string;
+  juros_total: number;
+  valor_total: number;
+  despesa?: number;
+  observacoes?: string;
+  status: "aberto" | "quitado";
+  data_quitacao?: string | null;
+  created_at: string;
+  juros_pago?: number;
+  juros_pendente?: number;
+  juros_pagamentos?: any[];
+  amortizacoes?: any[];
+};
+
+export type Despesa = {
+  id: string;
+  descricao: string;
+  valor: number;
+  categoria?: string;
+  tipo?: "fixa" | "variavel";
+  data: string;
+  vencimento?: string;
+  pago: boolean;
+  data_pagamento?: string | null;
+  recorrente?: boolean;
+  recorrencia?: "mensal" | "semanal" | "anual";
+  observacoes?: string;
+  created_at: string;
+};
+
+export type Nota = {
+  id: string;
+  titulo?: string;
+  conteudo: string;
+  cor?: string;
+  fixada?: boolean;
+  concluida?: boolean;
+  created_at: string;
+  updated_at?: string;
+};
+
+export type Movimento = {
+  id: string;
+  tipo: "aporte" | "retirada" | "despesa";
+  valor: number;
+  descricao?: string;
+  data: string;
+  vencimento?: string;
+  pago?: boolean;
+  categoria?: string;
+  repete?: "fixo" | "parcelas" | null;
+  qtd_parcelas?: number | null;
+  parent_id?: string | null;
+  parcela_num?: number | null;
+  serie_id?: string | null;
+  serie_tipo?: "fixo" | "parcelado" | null;
+  created_at: string;
+};
+
 export type DashboardStats = {
   capital_emprestado: number;
   saldo_a_receber: number;
@@ -84,6 +153,10 @@ export type DashboardStats = {
 // =================================================================
 const K_CLIENTS = "jurosa.clients.v1";
 const K_OPERATIONS = "jurosa.operations.v1";
+const K_EMPRESTIMOS = "jurosa.emprestimos.v1";
+const K_DESPESAS = "jurosa.despesas.v1";
+const K_NOTAS = "jurosa.notas.v1";
+const K_MOVIMENTOS = "jurosa.movimentos.v1";
 
 // =================================================================
 //  Helpers
@@ -113,6 +186,104 @@ const diffDays = (a: Date, b: Date): number => {
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Juros "feitos" mês a mês (cheques + empréstimos):
+//  - Cheque: juros da operação contam no mês em que foi feita.
+//  - Empréstimo: juros contratados contam no mês em que foi feito; juros
+//    recebidos em meses seguintes (renovação/rolagem paga/quitação) contam
+//    no mês em que foram recebidos.
+type JurosEvento = {
+  mes: string;
+  valor: number;
+  tipo: "cheque" | "emprestimo";
+  cliente: string;
+  data: string;
+  detalhe: string;
+};
+function jurosEventos(ops: Operacao[], emprestimos: Emprestimo[]): JurosEvento[] {
+  const out: JurosEvento[] = [];
+  for (const op of ops) {
+    const data = (op.data_operacao || "").slice(0, 10);
+    if (data.length < 7 || !(op.total_juros > 0)) continue;
+    out.push({
+      mes: data.slice(0, 7),
+      valor: round2(op.total_juros),
+      tipo: "cheque",
+      cliente: op.client_name || "Sem cliente",
+      data,
+      detalhe: `${op.cheques.length} cheque(s)`,
+    });
+    for (const ch of op.cheques as any[]) {
+      for (const p of ch.juros_pagamentos || []) {
+        if (p?.tipo !== "rolagem" || !p.pagar_agora) continue;
+        const pd = String(p.data || "").slice(0, 10);
+        const valor = Number(p.valor || 0);
+        if (pd.length < 7 || !(valor > 0)) continue;
+        out.push({
+          mes: pd.slice(0, 7),
+          valor: round2(valor),
+          tipo: "cheque",
+          cliente: op.client_name || "Sem cliente",
+          data: pd,
+          detalhe: `Cheque ${ch.numero || ""} · renovação ${p.dias || ""}d`.replace(/\s+/g, " ").trim(),
+        });
+      }
+    }
+  }
+  for (const e of emprestimos) {
+    const data = (e.data_emprestimo || "").slice(0, 10);
+    if (data.length < 7) continue;
+    const mesCriacao = data.slice(0, 7);
+    const cliente = e.client_name || "Sem cliente";
+    if (e.juros_total > 0) {
+      out.push({
+        mes: mesCriacao,
+        valor: round2(e.juros_total),
+        tipo: "emprestimo",
+        cliente,
+        data,
+        detalhe: `Empréstimo · ${e.taxa}% ${e.periodo_taxa === "mensal" ? "a.m." : "a.d."}`,
+      });
+    }
+    let jaPagoContratado = 0;
+    const pgs = [...(e.juros_pagamentos || [])].sort((a: any, b: any) =>
+      String(a?.data || "").localeCompare(String(b?.data || "")),
+    );
+    for (const p of pgs) {
+      const pd = String(p?.data || "").slice(0, 10);
+      if (pd.length < 7) continue;
+      let valor = Number(p.valor || 0);
+      if (!(valor > 0)) continue;
+      if (p.tipo === "rolagem") {
+        // Renovação: juros novos (não fazem parte do contratado).
+        if (!p.pagar_agora) continue; // ainda não recebido
+      } else {
+        // Pagamento de juros/quitação: o que cobre os juros contratados já
+        // foi contado no mês do empréstimo; só o excedente é juros novo.
+        const restante = Math.max(0, (e.juros_total || 0) - jaPagoContratado);
+        const cobre = Math.min(restante, valor);
+        jaPagoContratado += cobre;
+        valor -= cobre;
+        if (!(valor > 0.004)) continue;
+      }
+      out.push({
+        mes: pd.slice(0, 7),
+        valor: round2(valor),
+        tipo: "emprestimo",
+        cliente,
+        data: pd,
+        detalhe:
+          p.tipo === "rolagem"
+            ? `Empréstimo · renovação ${p.dias || ""}d`.trim()
+            : p.tipo === "quitacao"
+              ? "Empréstimo · quitação"
+              : "Empréstimo · juros recebido",
+      });
+    }
+  }
+  return out;
+}
+
 
 // Keeps an Operacao's totals (total_bruto / total_juros / total_liquido /
 // dias_medio) in sync after in-place edits to its cheques array.
@@ -653,9 +824,12 @@ export const localdb = {
 
   // ---------------- Dashboard ----------------
   dashboard: async (): Promise<DashboardStats> => {
-    const [ops, clients] = await Promise.all([
+    const [ops, clients, emprestimos, despesas, movimentos] = await Promise.all([
       getList<Operacao>(K_OPERATIONS),
       getList<Client>(K_CLIENTS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
+      getList<Despesa>(K_DESPESAS),
+      getList<Movimento>(K_MOVIMENTOS),
     ]);
 
     let cheques_operado = 0;
@@ -669,9 +843,7 @@ export const localdb = {
     let despesas_total = 0;
 
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-      .toISOString()
-      .slice(0, 10);
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
     let mes_volume = 0;
     let mes_juros = 0;
     let mes_operacoes = 0;
@@ -684,7 +856,6 @@ export const localdb = {
       despesas_total += op.despesa || 0;
       if ((op.data_operacao || "") >= monthStart) {
         mes_volume += op.total_bruto;
-        mes_juros += op.total_juros;
         mes_operacoes += 1;
       }
       for (const ch of op.cheques) {
@@ -698,6 +869,81 @@ export const localdb = {
       }
     }
 
+    let emprestimos_principal = 0;
+    let emprestimos_juros = 0;
+    let emprestimos_qtd = emprestimos.length;
+    let emprestimos_abertos = 0;
+    let emp_juros_recebido = 0;
+    let emp_juros_a_receber = 0;
+    let emp_juros_pendente_atraso = 0;
+    let emp_capital_aberto = 0;
+    for (const e of emprestimos) {
+      emprestimos_principal += e.valor_principal;
+      emprestimos_juros += e.juros_total;
+      emp_juros_recebido += e.juros_pago || 0;
+      emp_juros_pendente_atraso += e.juros_pendente || 0;
+      if (e.status === "aberto") {
+        emprestimos_abertos += 1;
+        emp_capital_aberto += e.valor_principal;
+        emp_juros_a_receber +=
+          (e.juros_total || 0) - (e.juros_pago || 0);
+      }
+      despesas_total += e.despesa || 0;
+      if ((e.data_emprestimo || "") >= monthStart) {
+        mes_volume += e.valor_principal;
+        mes_operacoes += 1;
+      }
+    }
+    const mesAtual = monthStart.slice(0, 7);
+    for (const ev of jurosEventos(ops, emprestimos)) {
+      if (ev.mes === mesAtual) mes_juros += ev.valor;
+    }
+
+    // Despesas standalone (legacy — a maioria agora vem via Movimentos).
+    for (const d of despesas) {
+      if (d.pago) despesas_total += d.valor || 0;
+    }
+
+    // Movimentos de caixa
+    let entradas_caixa = 0;
+    let saidas_caixa = 0;
+    let mov_aporte = 0;
+    let mov_retirada = 0;
+    let mov_despesa_pagas = 0;
+    let mov_despesa_a_pagar = 0;
+    for (const m of movimentos) {
+      if (m.tipo === "aporte") {
+        entradas_caixa += m.valor;
+        mov_aporte += m.valor;
+      } else if (m.tipo === "retirada") {
+        saidas_caixa += m.valor;
+        mov_retirada += m.valor;
+      } else if (m.tipo === "despesa") {
+        if (m.pago) {
+          saidas_caixa += m.valor;
+          mov_despesa_pagas += m.valor;
+          despesas_total += m.valor;
+        } else {
+          mov_despesa_a_pagar += m.valor || 0;
+        }
+      }
+    }
+
+    // Capital investido na rua: líquido de cheques (o que foi pago ao cliente)
+    // + principal de empréstimos abertos.
+    const capital_na_rua_liquido = cheques_liquido + emp_capital_aberto;
+
+    // Saldo disponível em caixa:
+    //   entradas_caixa (aportes + cheques recebidos)
+    // − saídas_caixa  (retiradas + despesas pagas)
+    // − capital_na_rua_liquido (dinheiro que está com o cliente)
+    const saldo_disponivel =
+      entradas_caixa +
+      cheques_recebidos_face +
+      emp_juros_recebido -
+      saidas_caixa -
+      capital_na_rua_liquido;
+
     const saldo_a_receber = cheques_aberto_face;
     const juros_a_receber = round2(
       ops.reduce((acc, op) => {
@@ -708,16 +954,26 @@ export const localdb = {
       }, 0),
     );
 
+    // Valor bruto a receber = capital aberto + juros + juros de mora pendentes
+    // (valor de face do cheque já inclui os juros — não somar de novo)
+    const valor_a_receber_bruto =
+      saldo_a_receber +
+      emp_capital_aberto +
+      emp_juros_a_receber +
+      emp_juros_pendente_atraso;
+
     const stats: DashboardStats = {
-      capital_emprestado: round2(cheques_liquido),
-      saldo_a_receber: round2(saldo_a_receber),
-      juros_total: round2(cheques_juros),
-      juros_a_receber,
+      capital_emprestado: round2(cheques_liquido + emprestimos_principal),
+      saldo_a_receber: round2(saldo_a_receber + emp_capital_aberto),
+      juros_total: round2(cheques_juros + emprestimos_juros),
+      juros_a_receber: round2(juros_a_receber + emp_juros_a_receber),
       despesas_total: round2(despesas_total),
-      liquido_empresa: round2(cheques_juros - despesas_total),
-      saldo_caixa: 0,
-      entradas_caixa: 0,
-      saidas_caixa: 0,
+      liquido_empresa: round2(
+        cheques_juros + emp_juros_recebido - despesas_total,
+      ),
+      saldo_caixa: round2(saldo_disponivel),
+      entradas_caixa: round2(entradas_caixa),
+      saidas_caixa: round2(saidas_caixa),
       cheques_operado: round2(cheques_operado),
       cheques_juros: round2(cheques_juros),
       cheques_liquido: round2(cheques_liquido),
@@ -726,27 +982,39 @@ export const localdb = {
       cheques_recebidos_qtd,
       cheques_aberto_face: round2(cheques_aberto_face),
       cheques_aberto_qtd,
-      emprestimos_principal: 0,
-      emprestimos_juros: 0,
-      emprestimos_qtd: 0,
-      emprestimos_abertos: 0,
+      emprestimos_principal: round2(emprestimos_principal),
+      emprestimos_juros: round2(emprestimos_juros),
+      emprestimos_qtd,
+      emprestimos_abertos,
       mes_volume: round2(mes_volume),
       mes_juros: round2(mes_juros),
       mes_operacoes,
       total_clientes: clients.length,
-      juros_total_consolidado: round2(cheques_juros),
-      juros_recebido_consolidado: 0,
-      juros_a_receber_consolidado: juros_a_receber,
-      valor_a_receber_bruto: round2(saldo_a_receber),
+      juros_total_consolidado: round2(cheques_juros + emprestimos_juros),
+      juros_recebido_consolidado: round2(emp_juros_recebido),
+      juros_a_receber_consolidado: round2(
+        juros_a_receber + emp_juros_a_receber,
+      ),
+      valor_a_receber_bruto: round2(valor_a_receber_bruto),
     };
+    // Aliases used by legacy screens (same numbers under different names)
+    (stats as any).saldo_disponivel = round2(saldo_disponivel);
+    (stats as any).valor_emprestado_bruto = round2(capital_na_rua_liquido);
+    (stats as any).capital_na_rua = round2(capital_na_rua_liquido);
+    (stats as any).mov_aporte = round2(mov_aporte);
+    (stats as any).mov_retirada = round2(mov_retirada);
+    (stats as any).mov_despesa = round2(mov_despesa_pagas);
+    (stats as any).mov_despesa_a_pagar = round2(mov_despesa_a_pagar);
+    (stats as any).juros_atraso_pendente = round2(emp_juros_pendente_atraso);
     return stats;
   },
 
   // ---------------- Reports (Histórico, Devedores, Pagas) ----------------
   dividas: async () => {
-    const [ops, clients] = await Promise.all([
+    const [ops, clients, emprestimos] = await Promise.all([
       getList<Operacao>(K_OPERATIONS),
       getList<Client>(K_CLIENTS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
     ]);
     const clientById = new Map(clients.map((c) => [c.id, c]));
     const today = todayISO();
@@ -785,6 +1053,35 @@ export const localdb = {
         if (vencido) total_vencido += ch.valor;
       }
     }
+
+    for (const e of emprestimos) {
+      if (e.status !== "aberto") continue;
+      const venc = e.data_vencimento;
+      const vd = parseDate(venc).getTime();
+      const td = parseDate(today).getTime();
+      const dias_para_vencer = Math.round((vd - td) / 86400000);
+      const vencido = dias_para_vencer < 0;
+      const client = e.client_id ? clientById.get(e.client_id) : undefined;
+      items.push({
+        type: "emprestimo",
+        id: e.id,
+        emp_id: e.id,
+        client_id: e.client_id || null,
+        client_name: e.client_name || client?.nome || "Sem cliente",
+        telefone: client?.telefone || "",
+        valor: e.valor_principal,
+        juros: e.juros_total || 0,
+        juros_pago: e.juros_pago || 0,
+        vencimento: venc,
+        dias_para_vencer,
+        vencido,
+        label: "Empréstimo",
+        observacao: e.observacoes || "",
+      });
+      total_aberto += e.valor_principal;
+      if (vencido) total_vencido += e.valor_principal;
+    }
+
     items.sort(
       (a, b) =>
         parseDate(a.vencimento).getTime() - parseDate(b.vencimento).getTime(),
@@ -798,9 +1095,10 @@ export const localdb = {
   },
 
   dividasPagas: async () => {
-    const [ops, clients] = await Promise.all([
+    const [ops, clients, emprestimos] = await Promise.all([
       getList<Operacao>(K_OPERATIONS),
       getList<Client>(K_CLIENTS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
     ]);
     const clientById = new Map(clients.map((c) => [c.id, c]));
     const items: any[] = [];
@@ -835,14 +1133,38 @@ export const localdb = {
         total += ch.valor;
       }
     }
+    for (const e of emprestimos) {
+      if (e.status !== "quitado") continue;
+      const client = e.client_id ? clientById.get(e.client_id) : undefined;
+      items.push({
+        type: "emprestimo",
+        id: e.id,
+        emp_id: e.id,
+        client_id: e.client_id || null,
+        client_name: e.client_name || client?.nome || "Sem cliente",
+        valor: e.valor_principal,
+        juros: e.juros_total || 0,
+        juros_pago: e.juros_pago || 0,
+        data: e.data_quitacao || e.data_emprestimo,
+        data_quitacao: e.data_quitacao || null,
+        data_emprestimo: e.data_emprestimo,
+        vencimento: e.data_vencimento,
+        prazo_dias: e.prazo_dias,
+        label: "Empréstimo",
+        observacao: e.observacoes || "",
+        juros_pagamentos: e.juros_pagamentos || [],
+      });
+      total += e.valor_principal;
+    }
     items.sort((a, b) => (b.data || "").localeCompare(a.data || ""));
     return { total: round2(total), qtd: items.length, items };
   },
 
   devedores: async () => {
-    const [ops, clients] = await Promise.all([
+    const [ops, clients, emprestimos] = await Promise.all([
       getList<Operacao>(K_OPERATIONS),
       getList<Client>(K_CLIENTS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
     ]);
     const clientById = new Map(clients.map((c) => [c.id, c]));
     const map = new Map<
@@ -882,6 +1204,29 @@ export const localdb = {
         map.set(cid, row);
       }
     }
+    for (const e of emprestimos) {
+      if (e.status !== "aberto") continue;
+      const cid = e.client_id || "__anon__";
+      const cname =
+        e.client_name ||
+        (e.client_id ? clientById.get(e.client_id)?.nome : null) ||
+        "Sem cliente";
+      const row =
+        map.get(cid) ||
+        {
+          client_id: e.client_id || null,
+          client_name: cname,
+          cheques_qtd: 0,
+          cheques_valor: 0,
+          emp_qtd: 0,
+          emp_valor: 0,
+          total: 0,
+        };
+      row.emp_qtd += 1;
+      row.emp_valor = round2(row.emp_valor + e.valor_principal);
+      row.total = round2(row.cheques_valor + row.emp_valor);
+      map.set(cid, row);
+    }
     const items = Array.from(map.values()).sort((a, b) => b.total - a.total);
     const total_devedores = items.reduce((acc, it) => acc + it.total, 0);
     return {
@@ -892,7 +1237,10 @@ export const localdb = {
   },
 
   jurosPorMes: async () => {
-    const ops = await getList<Operacao>(K_OPERATIONS);
+    const [ops, emprestimos] = await Promise.all([
+      getList<Operacao>(K_OPERATIONS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
+    ]);
     const byMonth = new Map<
       string,
       {
@@ -902,21 +1250,22 @@ export const localdb = {
         items: Array<any>;
       }
     >();
-    for (const op of ops) {
-      const mes = (op.data_operacao || "").slice(0, 7);
-      if (!mes) continue;
+    for (const ev of jurosEventos(ops, emprestimos)) {
       const bucket =
-        byMonth.get(mes) || { mes, juros: 0, qtd: 0, items: [] };
-      bucket.juros = round2(bucket.juros + (op.total_juros || 0));
+        byMonth.get(ev.mes) || { mes: ev.mes, juros: 0, qtd: 0, items: [] };
+      bucket.juros = round2(bucket.juros + ev.valor);
       bucket.qtd += 1;
       bucket.items.push({
-        tipo: "cheque",
-        cliente: op.client_name || "Sem cliente",
-        valor: op.total_juros || 0,
-        data: op.data_operacao,
-        detalhe: `${op.cheques.length} cheque(s)`,
+        tipo: ev.tipo,
+        cliente: ev.cliente,
+        valor: ev.valor,
+        data: ev.data,
+        detalhe: ev.detalhe,
       });
-      byMonth.set(mes, bucket);
+      byMonth.set(ev.mes, bucket);
+    }
+    for (const b of byMonth.values()) {
+      b.items.sort((x, y) => (y.data || "").localeCompare(x.data || ""));
     }
     const meses = Array.from(byMonth.values()).sort((a, b) =>
       b.mes.localeCompare(a.mes),
@@ -927,79 +1276,623 @@ export const localdb = {
     return { total, meses };
   },
 
+  // ---------------- Emprestimos ----------------
+  calcEmprestimo: async (body: {
+    valor_principal: number;
+    taxa: number;
+    periodo_taxa: "mensal" | "diaria";
+    tipo_juros: "simples" | "composto";
+    data_emprestimo?: string;
+    prazo_dias: number;
+  }) => {
+    const juros_total = calcularJuros(
+      body.valor_principal,
+      body.prazo_dias,
+      body.taxa,
+      body.tipo_juros,
+      body.periodo_taxa,
+    );
+    const valor_total = round2(body.valor_principal + juros_total);
+    const base = parseDate(body.data_emprestimo || todayISO());
+    const venc = new Date(base);
+    venc.setDate(venc.getDate() + body.prazo_dias);
+    return {
+      valor_principal: round2(body.valor_principal),
+      juros_total,
+      valor_total,
+      data_vencimento: venc.toISOString().slice(0, 10),
+      prazo_dias: body.prazo_dias,
+      taxa: body.taxa,
+      periodo_taxa: body.periodo_taxa,
+      tipo_juros: body.tipo_juros,
+    };
+  },
+
+  listEmprestimos: async (): Promise<Emprestimo[]> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    return list.sort((a, b) =>
+      (b.created_at || "").localeCompare(a.created_at || ""),
+    );
+  },
+
+  getEmprestimo: async (id: string): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const e = list.find((x) => x.id === id);
+    if (!e) throw new Error("Empréstimo não encontrado");
+    return e;
+  },
+
+  createEmprestimo: async (body: {
+    client_id?: string | null;
+    client_name?: string;
+    valor_principal: number;
+    taxa: number;
+    periodo_taxa: "mensal" | "diaria";
+    tipo_juros: "simples" | "composto";
+    data_emprestimo?: string;
+    prazo_dias: number;
+    despesa?: number;
+    observacoes?: string;
+  }): Promise<Emprestimo> => {
+    const calc = await localdb.calcEmprestimo(body);
+    // Auto-cadastra cliente quando só o nome foi digitado — mesmo comportamento
+    // da tela de cheques.
+    let effectiveClientId = body.client_id || null;
+    let clientName = body.client_name || "";
+    const trimmedNome = clientName.trim();
+    if (!effectiveClientId && trimmedNome) {
+      const clients = await getList<Client>(K_CLIENTS);
+      const match = clients.find(
+        (c) => c.nome.trim().toLowerCase() === trimmedNome.toLowerCase(),
+      );
+      if (match) {
+        effectiveClientId = match.id;
+        clientName = match.nome;
+      } else {
+        const novo = await localdb.createClient({ nome: trimmedNome });
+        effectiveClientId = novo.id;
+        clientName = novo.nome;
+      }
+    } else if (effectiveClientId) {
+      const clients = await getList<Client>(K_CLIENTS);
+      const c = clients.find((x) => x.id === effectiveClientId);
+      if (c?.nome) clientName = c.nome;
+    }
+    const e: Emprestimo = {
+      id: uid(),
+      client_id: effectiveClientId,
+      client_name: clientName,
+      valor_principal: calc.valor_principal,
+      taxa: body.taxa,
+      periodo_taxa: body.periodo_taxa,
+      tipo_juros: body.tipo_juros,
+      data_emprestimo: body.data_emprestimo || todayISO(),
+      prazo_dias: body.prazo_dias,
+      data_vencimento: calc.data_vencimento,
+      juros_total: calc.juros_total,
+      valor_total: calc.valor_total,
+      despesa: round2(body.despesa || 0),
+      observacoes: body.observacoes || "",
+      status: "aberto",
+      data_quitacao: null,
+      created_at: nowISO(),
+      juros_pago: 0,
+      juros_pendente: 0,
+      juros_pagamentos: [],
+      amortizacoes: [],
+    };
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    list.push(e);
+    await setList(K_EMPRESTIMOS, list);
+    return e;
+  },
+
+  editEmprestimo: async (
+    id: string,
+    body: Partial<{
+      client_id: string | null;
+      client_name: string;
+      valor_principal: number;
+      taxa: number;
+      periodo_taxa: "mensal" | "diaria";
+      tipo_juros: "simples" | "composto";
+      data_emprestimo: string;
+      prazo_dias: number;
+      despesa: number;
+      observacoes: string;
+    }>,
+  ): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    const cur = list[idx];
+    const merged = { ...cur, ...body };
+    const calc = await localdb.calcEmprestimo({
+      valor_principal: merged.valor_principal,
+      taxa: merged.taxa,
+      periodo_taxa: merged.periodo_taxa,
+      tipo_juros: merged.tipo_juros,
+      data_emprestimo: merged.data_emprestimo,
+      prazo_dias: merged.prazo_dias,
+    });
+    list[idx] = {
+      ...cur,
+      ...body,
+      valor_principal: calc.valor_principal,
+      juros_total: calc.juros_total,
+      valor_total: calc.valor_total,
+      data_vencimento: calc.data_vencimento,
+    } as Emprestimo;
+    await setList(K_EMPRESTIMOS, list);
+    return list[idx];
+  },
+
+  deleteEmprestimo: async (id: string): Promise<{ ok: true }> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    await setList(K_EMPRESTIMOS, list.filter((x) => x.id !== id));
+    return { ok: true };
+  },
+
+  quitarEmprestimo: async (id: string): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    list[idx].status = "quitado";
+    list[idx].data_quitacao = todayISO();
+    await setList(K_EMPRESTIMOS, list);
+    return list[idx];
+  },
+
+  reabrirEmprestimo: async (id: string): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    list[idx].status = "aberto";
+    list[idx].data_quitacao = null;
+    await setList(K_EMPRESTIMOS, list);
+    return list[idx];
+  },
+
+  amortizarEmprestimo: async (
+    id: string,
+    valor: number,
+  ): Promise<Emprestimo> => {
+    if (!valor || valor <= 0) throw new Error("Valor inválido");
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    const e = list[idx];
+    const amort = Math.min(valor, e.valor_principal);
+    e.valor_principal = round2(e.valor_principal - amort);
+    e.amortizacoes = e.amortizacoes || [];
+    e.amortizacoes.push({ valor: amort, data: todayISO() });
+    e.valor_total = round2(e.valor_principal + (e.juros_total || 0));
+    if (e.valor_principal <= 0.001) {
+      e.status = "quitado";
+      e.data_quitacao = todayISO();
+    }
+    list[idx] = e;
+    await setList(K_EMPRESTIMOS, list);
+    return e;
+  },
+
+  deleteAmortizacaoEmprestimo: async (
+    id: string,
+    aidx: number,
+  ): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    const e = list[idx];
+    const arr = e.amortizacoes || [];
+    if (!arr[aidx]) throw new Error("Amortização não encontrada");
+    const removed = arr.splice(aidx, 1)[0];
+    e.valor_principal = round2(e.valor_principal + (removed?.valor || 0));
+    e.amortizacoes = arr;
+    e.valor_total = round2(e.valor_principal + (e.juros_total || 0));
+    if (e.valor_principal > 0.001 && e.status === "quitado") {
+      e.status = "aberto";
+      e.data_quitacao = null;
+    }
+    list[idx] = e;
+    await setList(K_EMPRESTIMOS, list);
+    return e;
+  },
+
+  receberJurosEmprestimo: async (
+    id: string,
+    prazoExtra?: number,
+    valor?: number,
+  ): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    const e = list[idx];
+    const pago =
+      valor !== undefined && valor > 0
+        ? valor
+        : (e.juros_total || 0) - (e.juros_pago || 0);
+    if (pago <= 0) throw new Error("Nada a receber");
+    e.juros_pago = round2((e.juros_pago || 0) + pago);
+    e.juros_pagamentos = e.juros_pagamentos || [];
+    e.juros_pagamentos.push({
+      valor: pago,
+      data: todayISO(),
+      tipo: "juros",
+      prazo_extra: prazoExtra || 0,
+    });
+    if (prazoExtra && prazoExtra > 0) {
+      const venc = parseDate(e.data_vencimento);
+      venc.setDate(venc.getDate() + prazoExtra);
+      e.data_vencimento = venc.toISOString().slice(0, 10);
+      e.prazo_dias = (e.prazo_dias || 0) + prazoExtra;
+    }
+    list[idx] = e;
+    await setList(K_EMPRESTIMOS, list);
+    return e;
+  },
+
+  prorrogarEmprestimo: async (
+    id: string,
+    dias: 15 | 30,
+    pagarAgora: boolean,
+  ): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    const e = list[idx];
+    const jurosExtra = calcularJuros(
+      e.valor_principal,
+      dias,
+      e.taxa,
+      e.tipo_juros,
+      e.periodo_taxa,
+    );
+    const vencAnterior = e.data_vencimento;
+    const venc = parseDate(e.data_vencimento);
+    venc.setDate(venc.getDate() + dias);
+    e.data_vencimento = venc.toISOString().slice(0, 10);
+    e.prazo_dias = (e.prazo_dias || 0) + dias;
+    e.juros_pagamentos = e.juros_pagamentos || [];
+    if (pagarAgora) {
+      e.juros_pago = round2((e.juros_pago || 0) + jurosExtra);
+      e.juros_pagamentos.push({
+        tipo: "rolagem",
+        pagar_agora: true,
+        dias,
+        valor: jurosExtra,
+        data: todayISO(),
+        vencimento_anterior: vencAnterior,
+        vencimento_novo: e.data_vencimento,
+      });
+    } else {
+      e.juros_pendente = round2((e.juros_pendente || 0) + jurosExtra);
+      e.juros_pagamentos.push({
+        tipo: "rolagem",
+        pagar_agora: false,
+        dias,
+        valor: jurosExtra,
+        data: todayISO(),
+        vencimento_anterior: vencAnterior,
+        vencimento_novo: e.data_vencimento,
+      });
+    }
+    list[idx] = e;
+    await setList(K_EMPRESTIMOS, list);
+    return e;
+  },
+
+  deletePagamentoEmprestimo: async (
+    id: string,
+    pidx: number,
+  ): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    const e = list[idx];
+    const arr = e.juros_pagamentos || [];
+    if (!arr[pidx]) throw new Error("Pagamento não encontrado");
+    const removed = arr.splice(pidx, 1)[0];
+    const val = Number(removed?.valor || 0);
+    if (removed?.tipo === "rolagem") {
+      if (removed.dias) {
+        const venc = parseDate(e.data_vencimento);
+        venc.setDate(venc.getDate() - Number(removed.dias));
+        e.data_vencimento = venc.toISOString().slice(0, 10);
+        e.prazo_dias = Math.max(0, (e.prazo_dias || 0) - Number(removed.dias));
+      } else if (removed.vencimento_anterior) {
+        e.data_vencimento = removed.vencimento_anterior;
+      }
+      if (removed.pagar_agora) {
+        e.juros_pago = round2(Math.max(0, (e.juros_pago || 0) - val));
+      } else {
+        e.juros_pendente = round2(Math.max(0, (e.juros_pendente || 0) - val));
+      }
+    } else if (removed?.tipo === "juros") {
+      e.juros_pago = round2(Math.max(0, (e.juros_pago || 0) - val));
+      if (removed.prazo_extra && removed.prazo_extra > 0) {
+        const venc = parseDate(e.data_vencimento);
+        venc.setDate(venc.getDate() - Number(removed.prazo_extra));
+        e.data_vencimento = venc.toISOString().slice(0, 10);
+        e.prazo_dias = Math.max(
+          0,
+          (e.prazo_dias || 0) - Number(removed.prazo_extra),
+        );
+      }
+    } else {
+      e.juros_pago = round2(Math.max(0, (e.juros_pago || 0) - val));
+    }
+    e.juros_pagamentos = arr;
+    list[idx] = e;
+    await setList(K_EMPRESTIMOS, list);
+    return e;
+  },
+
+  zerarJurosPendenteEmprestimo: async (id: string): Promise<Emprestimo> => {
+    const list = await getList<Emprestimo>(K_EMPRESTIMOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Empréstimo não encontrado");
+    list[idx].juros_pendente = 0;
+    await setList(K_EMPRESTIMOS, list);
+    return list[idx];
+  },
+
+  // ---------------- Despesas ----------------
+  listDespesas: async (): Promise<Despesa[]> => {
+    const list = await getList<Despesa>(K_DESPESAS);
+    return list.sort((a, b) =>
+      (b.data || "").localeCompare(a.data || ""),
+    );
+  },
+  createDespesa: async (body: Partial<Despesa>): Promise<Despesa> => {
+    const d: Despesa = {
+      id: uid(),
+      descricao: body.descricao || "",
+      valor: round2(body.valor || 0),
+      categoria: body.categoria || "Geral",
+      tipo: body.tipo || "variavel",
+      data: body.data || todayISO(),
+      vencimento: body.vencimento,
+      pago: !!body.pago,
+      data_pagamento: body.data_pagamento || null,
+      recorrente: !!body.recorrente,
+      recorrencia: body.recorrencia,
+      observacoes: body.observacoes || "",
+      created_at: nowISO(),
+    };
+    const list = await getList<Despesa>(K_DESPESAS);
+    list.push(d);
+    await setList(K_DESPESAS, list);
+    return d;
+  },
+  updateDespesa: async (id: string, body: Partial<Despesa>): Promise<Despesa> => {
+    const list = await getList<Despesa>(K_DESPESAS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Despesa não encontrada");
+    list[idx] = { ...list[idx], ...body, id } as Despesa;
+    await setList(K_DESPESAS, list);
+    return list[idx];
+  },
+  deleteDespesa: async (id: string): Promise<{ ok: true }> => {
+    const list = await getList<Despesa>(K_DESPESAS);
+    await setList(K_DESPESAS, list.filter((x) => x.id !== id));
+    return { ok: true };
+  },
+  pagarDespesa: async (id: string): Promise<Despesa> => {
+    const list = await getList<Despesa>(K_DESPESAS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Despesa não encontrada");
+    list[idx].pago = true;
+    list[idx].data_pagamento = todayISO();
+    await setList(K_DESPESAS, list);
+    return list[idx];
+  },
+
+  // ---------------- Notas ----------------
+  listNotas: async (): Promise<Nota[]> => {
+    const list = await getList<Nota>(K_NOTAS);
+    return list.sort((a, b) => {
+      // fixadas primeiro
+      if (!!b.fixada !== !!a.fixada) return b.fixada ? 1 : -1;
+      return (b.created_at || "").localeCompare(a.created_at || "");
+    });
+  },
+  createNota: async (body: Partial<Nota>): Promise<Nota> => {
+    const n: Nota = {
+      id: uid(),
+      titulo: body.titulo || "",
+      conteudo: body.conteudo || "",
+      cor: body.cor || "amarelo",
+      fixada: !!body.fixada,
+      concluida: !!body.concluida,
+      created_at: nowISO(),
+      updated_at: nowISO(),
+    };
+    const list = await getList<Nota>(K_NOTAS);
+    list.push(n);
+    await setList(K_NOTAS, list);
+    return n;
+  },
+  updateNota: async (id: string, body: Partial<Nota>): Promise<Nota> => {
+    const list = await getList<Nota>(K_NOTAS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Nota não encontrada");
+    list[idx] = { ...list[idx], ...body, id, updated_at: nowISO() } as Nota;
+    await setList(K_NOTAS, list);
+    return list[idx];
+  },
+  deleteNota: async (id: string): Promise<{ ok: true }> => {
+    const list = await getList<Nota>(K_NOTAS);
+    await setList(K_NOTAS, list.filter((x) => x.id !== id));
+    return { ok: true };
+  },
+
+  // ---------------- Movimentos de Caixa ----------------
+  listMovimentos: async (): Promise<Movimento[]> => {
+    const list = await getList<Movimento>(K_MOVIMENTOS);
+    return list.sort((a, b) =>
+      (b.data || "").localeCompare(a.data || ""),
+    );
+  },
+  criarMovimento: async (body: Partial<Movimento>): Promise<Movimento> => {
+    const m: Movimento = {
+      id: uid(),
+      tipo: (body.tipo as any) || "aporte",
+      valor: round2(body.valor || 0),
+      descricao: body.descricao || "",
+      data: body.data || todayISO(),
+      vencimento: body.vencimento,
+      pago: !!body.pago,
+      categoria: body.categoria,
+      repete: body.repete ?? null,
+      qtd_parcelas: body.qtd_parcelas ?? null,
+      parcela_num: body.parcela_num ?? null,
+      parent_id: body.parent_id ?? null,
+      serie_id: body.serie_id ?? null,
+      serie_tipo: body.serie_tipo ?? null,
+      created_at: nowISO(),
+    };
+    const list = await getList<Movimento>(K_MOVIMENTOS);
+    list.push(m);
+    await setList(K_MOVIMENTOS, list);
+    return m;
+  },
+  deleteMovimento: async (id: string): Promise<{ ok: true }> => {
+    const list = await getList<Movimento>(K_MOVIMENTOS);
+    await setList(K_MOVIMENTOS, list.filter((x) => x.id !== id));
+    return { ok: true };
+  },
+  updateMovimento: async (id: string, body: Partial<Movimento>): Promise<Movimento> => {
+    const list = await getList<Movimento>(K_MOVIMENTOS);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) throw new Error("Movimento não encontrado");
+    list[idx] = { ...list[idx], ...body, id } as Movimento;
+    await setList(K_MOVIMENTOS, list);
+    return list[idx];
+  },
+
   // ---------------- Backup / Restore ----------------
-  exportAll: async (): Promise<{
-    clients: Client[];
-    operations: Operacao[];
-    exported_at: string;
-    version: number;
-  }> => {
-    const [clients, operations] = await Promise.all([
-      getList<Client>(K_CLIENTS),
-      getList<Operacao>(K_OPERATIONS),
-    ]);
+  exportAll: async () => {
+    const [clients, operations, emprestimos, despesas, notas, movimentos] =
+      await Promise.all([
+        getList<Client>(K_CLIENTS),
+        getList<Operacao>(K_OPERATIONS),
+        getList<Emprestimo>(K_EMPRESTIMOS),
+        getList<Despesa>(K_DESPESAS),
+        getList<Nota>(K_NOTAS),
+        getList<Movimento>(K_MOVIMENTOS),
+      ]);
     return {
       clients,
       operations,
+      emprestimos,
+      despesas,
+      notas,
+      movimentos,
       exported_at: nowISO(),
-      version: 1,
+      version: 2,
     };
   },
 
   importAll: async (payload: {
     clients?: Client[];
     operations?: Operacao[];
-  }): Promise<{ clients: number; operations: number }> => {
+    emprestimos?: Emprestimo[];
+    despesas?: Despesa[];
+    notas?: Nota[];
+    movimentos?: Movimento[];
+  }): Promise<{
+    clients: number;
+    operations: number;
+    emprestimos: number;
+    despesas: number;
+    notas: number;
+    movimentos: number;
+  }> => {
     if (!payload || typeof payload !== "object") {
       throw new Error("Arquivo inválido");
     }
-    const hasClients = Array.isArray(payload.clients);
-    const hasOperations = Array.isArray(payload.operations);
-    if (!hasClients && !hasOperations) {
-      throw new Error("Arquivo inválido: não contém clientes nem operações");
+    const sections: Array<[string, any[] | undefined, (x: any) => boolean]> = [
+      [
+        "clients",
+        payload.clients,
+        (c) => c && typeof c.id === "string" && typeof c.nome === "string",
+      ],
+      [
+        "operations",
+        payload.operations,
+        (o) =>
+          o &&
+          typeof o.id === "string" &&
+          Array.isArray(o.cheques) &&
+          typeof o.total_bruto === "number",
+      ],
+      [
+        "emprestimos",
+        payload.emprestimos,
+        (e) =>
+          e &&
+          typeof e.id === "string" &&
+          typeof e.valor_principal === "number",
+      ],
+      [
+        "despesas",
+        payload.despesas,
+        (d) => d && typeof d.id === "string" && typeof d.valor === "number",
+      ],
+      [
+        "notas",
+        payload.notas,
+        (n) => n && typeof n.id === "string" && typeof n.conteudo === "string",
+      ],
+      [
+        "movimentos",
+        payload.movimentos,
+        (m) => m && typeof m.id === "string" && typeof m.valor === "number",
+      ],
+    ];
+    const any = sections.some(([, arr]) => Array.isArray(arr));
+    if (!any) {
+      throw new Error("Arquivo inválido: nenhuma coleção reconhecida");
     }
-    const validClient = (c: any) =>
-      c && typeof c.id === "string" && typeof c.nome === "string";
-    const validOp = (o: any) =>
-      o &&
-      typeof o.id === "string" &&
-      Array.isArray(o.cheques) &&
-      typeof o.total_bruto === "number";
-
-    let cleanClients: Client[] | null = null;
-    if (hasClients) {
-      const all = payload.clients as any[];
-      const good = all.filter(validClient);
-      if (all.length > 0 && good.length === 0) {
-        throw new Error(
-          "Arquivo inválido: formato dos clientes não reconhecido",
-        );
-      }
-      cleanClients = good;
-    }
-    let cleanOps: Operacao[] | null = null;
-    if (hasOperations) {
-      const all = payload.operations as any[];
-      const good = all.filter(validOp);
-      if (all.length > 0 && good.length === 0) {
-        throw new Error(
-          "Arquivo inválido: formato das operações não reconhecido",
-        );
-      }
-      cleanOps = good;
-    }
-
-    // Só sobrescreve as coleções presentes no arquivo.
-    if (cleanClients !== null) await setList(K_CLIENTS, cleanClients);
-    if (cleanOps !== null) await setList(K_OPERATIONS, cleanOps);
-
-    return {
-      clients: cleanClients?.length || 0,
-      operations: cleanOps?.length || 0,
+    const keyMap: Record<string, string> = {
+      clients: K_CLIENTS,
+      operations: K_OPERATIONS,
+      emprestimos: K_EMPRESTIMOS,
+      despesas: K_DESPESAS,
+      notas: K_NOTAS,
+      movimentos: K_MOVIMENTOS,
     };
+    const counts: Record<string, number> = {
+      clients: 0,
+      operations: 0,
+      emprestimos: 0,
+      despesas: 0,
+      notas: 0,
+      movimentos: 0,
+    };
+    for (const [name, arr, validator] of sections) {
+      if (!Array.isArray(arr)) continue;
+      const clean = arr.filter(validator);
+      if (arr.length > 0 && clean.length === 0) {
+        throw new Error(
+          `Arquivo inválido: formato de ${name} não reconhecido`,
+        );
+      }
+      await setList(keyMap[name], clean);
+      counts[name] = clean.length;
+    }
+    return counts as any;
   },
 
   wipeAll: async (): Promise<void> => {
-    await AsyncStorage.multiRemove([K_CLIENTS, K_OPERATIONS]);
+    await AsyncStorage.multiRemove([
+      K_CLIENTS,
+      K_OPERATIONS,
+      K_EMPRESTIMOS,
+      K_DESPESAS,
+      K_NOTAS,
+      K_MOVIMENTOS,
+    ]);
   },
 };

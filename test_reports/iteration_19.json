@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 19: frontend-only test (offline app, localhost:3000 at 390x844, localStorage cleared before each run, browser date 24/11/2026). ALL 6 REQUESTED FEATURES PASS. (1) Created through the UI: cheque op (1000 at 5%, 30d) with juros R$50, plus a loan (1000, 10% a.m., 30d) with juros R$100. Painel juros-mes = R$150,00, so both are summed. (2) Tapping dash-juros-mes-card navigates to /juros-mensal: 'Novembro de 2026' R$150,00 with 2 items (TEST_ChequeCli R$50, TEST_LoanCli R$100). (3) Seeded a loan created 2026-09-24 (juros_total 100) plus a juros_pagamentos entry {100, 2026-11-24, juros}. Nov shows 'juros recebido' R$100 and Sep shows the creation R$100. (4) Parcelado 3: popup on TV 2/3 shows del-so-esta and del-futuras. 'Apagar esta + futuras' removed 2/3 and 3/3 only and kept 1/3 and the other series. Fixo 3: the 2nd item also shows 'Apagar despesa fixa?' and futuras, and deletes Jan+Feb and keeps Dec. Children now have serie_id/serie_tipo. (5) Atraso banner: with one real overdue item (21/11), one due today (24/11) and TV items in Dec/Jan/Feb, the banner shows 1 in Dec and 1 in Feb. The item due today and the not-yet-due Jan item are not counted. (6) Regression: the despesa due today has desp-hoje-<id>, border rgb(250,204,21), bg rgba(250,204,21,0.1) and the VENCE HOJE badge. NEW LOGIC BUGS found in jurosEventos (via seeded data + code review): (a) a loan rolagem pagar_agora=true in the SAME month as creation is dropped. A seeded loan created 02/11 with a R$50 renewal on 24/11 shows only R$100 instead of R$150. (b) Cheque juros_pagamentos (cheque rolagem pagar_agora / extra juros) are never counted. (c) Possible double count: a tipo 'juros' payment from receberJurosEmprestimo pays down the SAME juros_total already counted at creation. That juros then counts twice, once in the creation month and again in the payment month (seed: total R$200 for a loan with R$100 of juros). No deprecated Expo packages.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "localdb.jurosEventos: loan renewal in creation month", "issue": "localdb.ts:234 `if (pd.slice(0,7) === mesCriacao) continue;` skips ALL payments in the creation month, including tipo 'rolagem' with pagar_agora=true. A renewal is NEW juros that is not in juros_total, so it is lost. Repro: a loan created 02/11 (juros_total 100) plus a rolagem pagar_agora 50 on 24/11 gives Nov = R$100 (expected R$150). Fix: apply the same-month skip only to tipo 'juros'/'quitacao' (payments of the original juros). Always count rolagem pagar_agora.", "testID": "juros-mes", "priority": "HIGH"},
+      {"component": "localdb.jurosEventos: cheque renewals", "issue": "Only op.total_juros is counted for cheques (localdb.ts:205-216). Cheque rolagem juros (prorrogar cheque pagarAgora, localdb.ts:744-760) are stored in ch.juros_pagamentos but never added to Juros do mês or /juros-mensal. Loan renewals are counted, so the behaviour is inconsistent.", "testID": "juros-mes", "priority": "MEDIUM"},
+      {"component": "localdb.jurosEventos: double count of loan juros", "issue": "receberJurosEmprestimo (localdb.ts:1480-1492) pays down (juros_total - juros_pago) by default, which is the juros already counted at creation. When paid in a later month it is counted AGAIN (localdb.ts:232-251). Seed: loan Sep juros_total 100, paid 100 in Nov gives a /juros-mensal total of R$300 with the other loan, where Sep+Nov = R$200 for one loan with R$100 of juros. This matches E1's stated design, but it inflates the 'TOTAL DE JUROS' sum. Decide with the user: count juros either at creation (contracted) or at receipt (realized), not both. Same question for quitacao.", "testID": "juros-mes", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Juros por Mês", "issues": ["Month header says 'N recebimento(s)', but the items are mostly juros contracted at creation, not received. Label is misleading, e.g. 'N lançamento(s)'.", "Month section headers (TouchableOpacity) have no testID; add e.g. testID=`jm-mes-${section.title}`."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/painel19.png", ".screenshots/juros_mensal19.png", ".screenshots/juros_mensal_seed19.png", ".screenshots/desp_nov19.png", ".screenshots/desp_dec19.png", ".screenshots/desp_tv2_popup19.png", ".screenshots/desp_after_del19.png"],
+  "action_items": [
+    "localdb.ts:234: do not skip tipo 'rolagem' with pagar_agora=true when it falls in the creation month; only skip same-month 'juros'/'quitacao' payments.",
+    "jurosEventos: also iterate op.cheques[].juros_pagamentos and count rolagem pagar_agora (by payment date), for consistency with loans.",
+    "Confirm the realized-vs-contracted rule to avoid double counting the creation juros_total plus its later receipt (tipo 'juros'/'quitacao') in the /juros-mensal TOTAL.",
+    "Optional: rename 'recebimento(s)' and add testIDs to the month section headers in juros-mensal.tsx."
+  ],
+  "critical_code_review_comments": [
+    "localdb.ts (1868 lines) and despesas.tsx (1293 lines) exceed 700 lines; split them.",
+    "jurosEventos applies the same-month exclusion to all payment types, so it mixes the 'payment of existing juros' and 'new juros from renewal' semantics."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (offline app)", "frontend": "100% of requested features (6/6). 3 additional logic issues found in the juros aggregation edge cases"},
+  "seed_data_creation": "TEST_-prefixed loans/ops/despesas only, in the localStorage of the ephemeral Playwright context.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Browser date 24/11/2026. Cheque form: /nova then choose-cheque, input-cliente-nome, input-taxa, input-valor-0 (digits=cents), input-venc-0 (click+type DDMMYYYY; required), btn-salvar. Loan: /emprestimos?new=1, emp-cliente, emp-valor, emp-taxa (prazo defaults 30, mensal), emp-salvar. Painel: juros-mes, dash-juros-mes-card -> /juros-mensal. localStorage keys: jurosa.operations.v1, jurosa.emprestimos.v1, jurosa.movimentos.v1. Despesa IDs as in iteration 18.",
+  "rca_of_issue": "The jurosEventos same-month guard (`pd.slice(0,7) === mesCriacao`) was meant to avoid double counting the receipt of creation juros. It also drops renewals, which are new juros. Cheque payment history is not scanned at all."
+}

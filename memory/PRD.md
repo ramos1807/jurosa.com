@@ -1,34 +1,44 @@
-# JURO.SA — Troca de Cheques (Offline)
+# JURO.SA v1.0.8 — Troca de Cheques + Empréstimos (Offline)
 
 ## Visão
-App mobile para calcular e controlar troca de cheques. Uso pessoal, 100% offline (sem servidor, sem login). Dados ficam no próprio dispositivo via AsyncStorage.
+App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso pessoal, **100% offline** (sem servidor, sem login). Dados ficam no próprio dispositivo via AsyncStorage.
 
-## Escopo atual
-- 🧮 Cálculo de juros (simples/composto, mensal/diário) na troca de cheques
-- 📝 Cadastro simples de clientes (auto-cadastra ao digitar um nome novo)
-- 📋 Lista de operações (histórico)
-- 🔁 Marcar cheques como recebido/devolvido
-- 💸 Receber juros parcial, amortizar capital, prorrogar vencimento, quitação antecipada
-- 📄 Gerar PDF e compartilhar via WhatsApp (mobile)
-- 📊 Painel com métricas de cheques (operado, capital na rua, juros total, recebidos)
-- 💾 Backup/restaurar (exportar JSON e re-importar)
-- 🧡 Identidade visual: laranja vibrante (#FF6B35)
+## Escopo
+- 🧮 Troca de cheques (cálculo simples/composto, mensal/diário)
+- 🏦 Empréstimos em dinheiro (principal, prazo, taxa, amortizar, prorrogar, receber juros)
+- 💸 Despesas (fixas, variáveis, parcelas recorrentes)
+- 📝 Notas / lembretes (coloridas, fixáveis)
+- 💰 Movimentos de caixa (aporte, retirada, despesas)
+- 📊 Painel consolidado: saldo disponível, patrimônio total, capital na rua, juros total, devedores
+- 📋 Dívidas pagas, Juros do mês, Tabela de juros, Relatórios
+- 📄 PDF + compartilhar WhatsApp
+- 💾 Backup/restaurar JSON (via botão ☁️ no Painel)
+- 🧡 Tema laranja vibrante (#FF6B35), fontes aumentadas
 
-## Fora do escopo (removido)
-- Autenticação / login / Google OAuth
-- Backend / API / banco MongoDB
-- Empréstimos (valor em dinheiro com prazo)
-- Despesas, notas, movimentos de caixa, relatórios multi-usuário
-- Assinatura Premium / IAP
-- Multi-tenant SaaS
+## Regras recentes
+- Despesa não paga com vencimento HOJE fica amarela (badge "VENCE HOJE"); vencida = vermelha.
+- Despesas Parcelado/Fixo criam N itens com serie_id; "Apagar esta + futuras" funciona em qualquer item da série.
+- Juros do mês = juros de cheques + empréstimos feitos no mês + renovações pagas no mês (sem contar em dobro). Tela Juros por Mês guarda o histórico mês a mês.
+- Versão app.json: 1.0.8
+
+## Arquitetura
+- Todas as rotas da API antiga agora delegam para `src/lib/localdb.ts` (AsyncStorage)
+- Telas antigas que ainda usam `fetch("/api/movimentos")` ou `fetch("/api/notas")` passam por `src/lib/offline-fetch-shim.ts` que redireciona pro localdb
+- Sem servidor, sem CORS, sem autenticação
 
 ## Tech
-Frontend: Expo Router SDK 54, React Native, @react-native-async-storage, expo-print, expo-sharing, expo-document-picker, expo-file-system/legacy. Tema laranja vibrante (#FF6B35). Cheques armazenados em `jurosa.operations.v1`, clientes em `jurosa.clients.v1`.
+- Expo Router SDK 54
+- @react-native-async-storage/async-storage (DB)
+- expo-print + expo-sharing (PDF + WhatsApp)
+- expo-document-picker + expo-file-system/legacy (Import backup)
+
+## Coleções no AsyncStorage
+- `jurosa.clients.v1`
+- `jurosa.operations.v1` (cheques)
+- `jurosa.emprestimos.v1`
+- `jurosa.despesas.v1`
+- `jurosa.notas.v1`
+- `jurosa.movimentos.v1`
 
 ## Deploy
-- **Android (APK/AAB):** gerado pela Emergent via Publish → Google Play Console.
-- **Web (opcional):** exporta pra Vercel se quiser.
-- **Backend:** removido — não existe mais.
-
-## Dados históricos
-Os dados antigos (33 clientes + 74 empréstimos) do backend anterior `minimal-hello-8` NÃO foram migrados (indisponíveis). O usuário tem opção de digitar manualmente ou importar via JSON se o suporte Emergent recuperá-los.
+APK/AAB gerado via Emergent Publish para instalar direto no Android. Backend deployed é desnecessário — pode ser desligado para economizar créditos.

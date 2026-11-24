@@ -13,12 +13,12 @@ export default function TabsLayout() {
           backgroundColor: "#0A0A0C",
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 88,
+          height: 90,
           paddingTop: 8,
           paddingBottom: 28,
         },
         tabBarLabelStyle: {
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: "600",
           letterSpacing: 0.2,
         },
@@ -29,7 +29,7 @@ export default function TabsLayout() {
         options={{
           title: "Painel",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "stats-chart" : "stats-chart-outline"} size={22} color={color} />
+            <Ionicons name={focused ? "stats-chart" : "stats-chart-outline"} size={24} color={color} />
           ),
         }}
       />
@@ -38,14 +38,17 @@ export default function TabsLayout() {
         options={{
           title: "Nova",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "add-circle" : "add-circle-outline"} size={26} color={color} />
+            <Ionicons name={focused ? "add-circle" : "add-circle-outline"} size={28} color={color} />
           ),
         }}
       />
       <Tabs.Screen
         name="emprestimos"
         options={{
-          href: null,
+          title: "Empréstimos",
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons name={focused ? "cash" : "cash-outline"} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen
@@ -53,7 +56,7 @@ export default function TabsLayout() {
         options={{
           title: "Clientes",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "people" : "people-outline"} size={22} color={color} />
+            <Ionicons name={focused ? "people" : "people-outline"} size={24} color={color} />
           ),
         }}
       />
@@ -62,7 +65,7 @@ export default function TabsLayout() {
         options={{
           title: "Histórico",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "time" : "time-outline"} size={22} color={color} />
+            <Ionicons name={focused ? "time" : "time-outline"} size={24} color={color} />
           ),
         }}
       />

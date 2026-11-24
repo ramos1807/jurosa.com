@@ -10,6 +10,8 @@ export const colors = {
   primarySoft: "rgba(255,107,53,0.12)",
   danger: "#EF4444",
   warning: "#F59E0B",
+  yellow: "#FACC15",
+  success: "#22C55E",
   textPrimary: "#FFFFFF",
   textSecondary: "#A1A1AA",
   textTertiary: "#71717A",
