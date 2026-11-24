@@ -23,7 +23,7 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
 
   return (
-    <KeyboardProvider>
+    <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
       <Stack screenOptions={{ headerShown: false }} />
     </KeyboardProvider>
   );

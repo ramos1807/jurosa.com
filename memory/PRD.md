@@ -20,6 +20,7 @@ App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso 
 - Despesas Parcelado/Fixo criam N itens com serie_id; "Apagar esta + futuras" funciona em qualquer item da série.
 - Juros do mês = juros de cheques + empréstimos feitos no mês + renovações pagas no mês (sem contar em dobro). Tela Juros por Mês guarda o histórico mês a mês.
 - Versão app.json: 1.0.8
+- Teclado: formulário Novo Empréstimo rola até o campo (KeyboardAwareScrollView); folhas Editar/Amortizar sobem acima do teclado (KeyboardAvoidingView).
 
 ## Arquitetura
 - Todas as rotas da API antiga agora delegam para `src/lib/localdb.ts` (AsyncStorage)

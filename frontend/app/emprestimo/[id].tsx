@@ -9,12 +9,14 @@ import {
   Alert,
   Share,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   TextInput,
   Linking,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+
+// Sheets com campo de texto: sobem junto com o teclado (não ficam por baixo).
+const kbBehavior = Platform.OS === "ios" ? "padding" : "height";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -776,15 +778,15 @@ export default function EmprestimoDetalhe() {
         </TouchableOpacity>
       </ScrollView>
 
-      <Modal visible={showEdit} animationType="slide" transparent onRequestClose={() => setShowEdit(false)}>
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Modal visible={showEdit} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={() => setShowEdit(false)}>
+        <KeyboardAvoidingView behavior={kbBehavior} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowEdit(false)} />
-          <KeyboardAwareScrollView
-            style={{ flexGrow: 0, maxHeight: "85%" }}
+          <ScrollView
+            style={{ flexGrow: 0, maxHeight: "90%" }}
             contentContainerStyle={styles.editSheet}
             keyboardShouldPersistTaps="handled"
-            bottomOffset={20}
             showsVerticalScrollIndicator={false}
+            testID="edit-emp-sheet"
           >
             <View style={styles.drag} />
             <Text style={styles.editTitle}>Editar Empréstimo</Text>
@@ -817,8 +819,8 @@ export default function EmprestimoDetalhe() {
               <TouchableOpacity style={[styles.saveEditBtn, eSaving && { opacity: 0.6 }]} onPress={saveEdit} disabled={eSaving} testID="edit-salvar">
                 {eSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Salvar alterações</Text>}
               </TouchableOpacity>
-          </KeyboardAwareScrollView>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Modal de prorrogação (rolagem +15 / +30) */}
@@ -902,14 +904,13 @@ export default function EmprestimoDetalhe() {
       </Modal>
 
       {/* Modal de amortização do capital */}
-      <Modal visible={showAmort} animationType="slide" transparent onRequestClose={() => setShowAmort(false)}>
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Modal visible={showAmort} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={() => setShowAmort(false)}>
+        <KeyboardAvoidingView behavior={kbBehavior} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={{ ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setShowAmort(false)} />
-          <KeyboardAwareScrollView
-            style={{ flexGrow: 0, maxHeight: "85%" }}
+          <ScrollView
+            style={{ flexGrow: 0, maxHeight: "90%" }}
             contentContainerStyle={styles.editSheet}
             keyboardShouldPersistTaps="handled"
-            bottomOffset={20}
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.editDrag} />
@@ -969,8 +970,8 @@ export default function EmprestimoDetalhe() {
             >
               {amortSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={styles.saveEditBtnText}>Confirmar amortização</Text>}
             </TouchableOpacity>
-          </KeyboardAwareScrollView>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

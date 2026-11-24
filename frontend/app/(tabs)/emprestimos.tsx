@@ -303,9 +303,11 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
         <View style={{ width: 24 }} />
       </View>
 
-      <ScrollView
+      <KeyboardAwareScrollView
         contentContainerStyle={{ padding: space.lg, paddingBottom: 140 }}
         keyboardShouldPersistTaps="handled"
+        bottomOffset={110}
+        testID="emp-form-scroll"
       >
         {/* Cliente com autocomplete + filtro em tempo real */}
         <View style={styles.card}>
@@ -338,7 +340,7 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
             <View style={styles.clientList}>
               {clientesFiltrados.length === 0 ? (
                 <Text style={styles.clientEmpty}>
-                  Nenhum cliente encontrado com "{clientName}". Continue digitando para cadastrar um novo.
+                  Nenhum cliente encontrado com &quot;{clientName}&quot;. Continue digitando para cadastrar um novo.
                 </Text>
               ) : (
                 <>
@@ -518,7 +520,7 @@ function NovoEmprestimoForm({ onCancel, onSaved }: { onCancel: () => void; onSav
             multiline
           />
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View style={styles.footer}>
         {calc && <ActivityIndicator size="small" color={colors.primary} style={{ marginBottom: 6 }} />}
