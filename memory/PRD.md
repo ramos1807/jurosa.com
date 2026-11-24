@@ -14,6 +14,7 @@ App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso 
 - 📄 PDF + compartilhar WhatsApp
 - 💾 Backup/restaurar JSON (via botão ☁️ no Painel)
 - 🧡 Tema laranja vibrante (#FF6B35), fontes aumentadas
+- 🪙 Logo/ícone/splash: símbolo "$" + "GR" grandes em laranja (originais Juro.SA salvos em *.jurosa.bak.png)
 
 ## Regras recentes
 - Despesa não paga com vencimento HOJE fica amarela (badge "VENCE HOJE"); vencida = vermelha.
