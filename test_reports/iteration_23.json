@@ -1,0 +1,30 @@
+{
+  "summary": "Iteration 23: frontend-only testing of the Juros de Atraso (mora) and Painel 'Este mês' / Resumo mensal features at localhost:3000, 390x844. Each run cleared localStorage and seeded the jurosa.* keys; no PIN was set. Every requested item PASSED and there were no pageerrors. (1) Histórico /cliente/c1: total devido R$ 1.990,00. hist-juros-atraso shows 'Inclui R$ 90,00'. Cheque 001 shows 'Atraso 30 dias: + R$ 40,00 · Deve R$ 840,00'. Loan e1 shows 'Atraso 15 dias: + R$ 50,00' with Deve R$ 1.150,00. Received and settled items correctly show no mora line. (2) Cobrar opens wa.me/5511988887777. The text has the total, '(inclui R$ 90,00 de juros de atraso)', and a VENCIDOS block with 'ATRASO N DIAS: + R$ x' and 'Valor: base → *total*'. (3) Extrato HTML has the 'Juros de atraso R$ 90,00' box and Atraso/Deve columns in both tables. (4) Painel ESTE MÊS shows R$ 80,00 / R$ 120,00 / Resultado -R$ 40,00, and tapping it navigates to /resumo-mensal. (5) /resumo-mensal totals are 80 / 320 (resultado -240). The Nov card is highlighted with the orange border; the Sep card (2 months ago) shows despesas 200. The unpaid despesa of 70 is correctly excluded. (6) Regression: Painel and Juros por Mês load. Extra edge cases also pass: composto mensal 60d gives 82,00; diária simples 15d gives 150,00; the loan devido includes juros_pendente; a cheque due today is listed under A VENCER (HOJE) with no mora; rolagem with pagar_agora=false is excluded from juros recebidos; with no phone it falls back to wa.me/?text=. No deprecated Expo packages were found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "resumo-mensal", "issues": ["In the 3-column month cards, the label '✓ Juros recebidos' wraps to 2 lines at 390px, so the values are vertically misaligned with Despesas/Resultado. Cosmetic: shorten the label to 'Juros' or reduce its font size."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/dash.png", ".screenshots/resumo.png", ".screenshots/hist_top.png"],
+  "action_items": [
+    "Optional/minor: buildExtratoHTML 'emitido em' uses new Date().toISOString() (UTC), so after 21:00 BRT the extrato shows tomorrow's date. Use local todayISO() from format.ts. Ref: app/cliente/[id].tsx:110",
+    "Optional/minor: in resumo-mensal.tsx:18-19, mesAtual is a module-level constant, so the highlight goes stale if the app stays open across a month change. Compute it inside the component or render.",
+    "Optional (product consistency): the Painel Devedores card and /devedores (localdb.dividas) do not include mora, while the client history total devido does (e.g. Devedores R$ 1.800 vs client R$ 1.990). Consider showing mora there too, or labelling it as principal only."
+  ],
+  "critical_code_review_comments": [
+    "localdb.moraSobre is correct for simples/composto and mensal/diária. Verified numerically: 40, 50, 82, 150.",
+    "The cobrança message recomputes days late in the UI (diasAtraso) separately from localdb's dias_atraso. It is consistent today but duplicates logic; prefer item.dias_atraso.",
+    "localdb.ts is now 2083 lines, well above the 700-line guideline. Consider splitting it (reports/historico/resumo into separate modules)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% (6/6 requested items pass)"},
+  "seed_data_creation": "Browser localStorage only (cleared and seeded per run): clients c1 Maria Souza and c2 TEST_Joao, ops o1/o2, loans e1/e2/e3, movimentos m1-m3 (TEST_ prefixed). No server data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "On web, Linking.openURL and the extrato both use window.open. Override window.open before tapping hist-cobrar/hist-extrato to capture the wa.me URL and the document.write HTML. The browser clock in the sandbox reads 2026-11-24, so seed dates relative to new Date() in the page.",
+  "rca_of_issue": "N/A: no functional bugs found."
+}

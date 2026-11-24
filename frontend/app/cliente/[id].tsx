@@ -24,6 +24,14 @@ import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
 type Hist = Awaited<ReturnType<typeof api.clienteHistorico>>;
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const localTodayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const atrasoTxt = (dias: number, mora: number) =>
+  mora > 0 ? `${dias}d · +${formatBRL(mora)}` : "—";
+
 const diasAtraso = (iso: string) => {
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
@@ -37,14 +45,17 @@ function buildCobranca(h: Hist): string {
   const itens = [
     ...h.emprestimos
       .filter((e) => e.status === "aberto")
-      .map((e) => ({ tipo: "Empréstimo", venc: e.vencimento, valor: e.devido })),
+      .map((e) => ({ tipo: "Empréstimo", venc: e.vencimento, base: round2(e.devido - e.mora), mora: e.mora, total: e.devido })),
     ...h.cheques
       .filter((c) => !c.recebido)
-      .map((c) => ({ tipo: `Cheque ${c.label.replace(/^Cheque /, "")}`, venc: c.vencimento, valor: c.valor })),
+      .map((c) => ({ tipo: `Cheque ${c.label.replace(/^Cheque /, "")}`, venc: c.vencimento, base: c.valor, mora: c.mora, total: c.devido })),
   ].sort((a, b) => a.venc.localeCompare(b.venc));
 
+  const hojeBr = isoToBrDate(localTodayISO());
   const L: string[] = ["*GR*", "", `Olá ${nome}, segue o resumo do que está em aberto:`, ""];
-  L.push(`*Total devido: ${formatBRL(h.resumo.total_devido)}*`, "");
+  L.push(`*Total devido hoje (${hojeBr}): ${formatBRL(h.resumo.total_devido)}*`);
+  if (h.resumo.juros_atraso > 0) L.push(`(inclui ${formatBRL(h.resumo.juros_atraso)} de juros de atraso)`);
+  L.push("");
   if (itens.length === 0) {
     L.push("(Nenhum valor em aberto. Obrigado!)");
   } else {
@@ -53,15 +64,19 @@ function buildCobranca(h: Hist): string {
     if (vencidos.length) {
       L.push("*VENCIDOS*");
       vencidos.forEach((i) => {
-        L.push(`• ${i.tipo} — venceu ${isoToBrDate(i.venc)} (${diasAtraso(i.venc)} dias) — ${formatBRL(i.valor)}`);
+        L.push(`• ${i.tipo} — venceu ${isoToBrDate(i.venc)}`);
+        L.push(`  ⚠️ *${diasAtraso(i.venc)} dias em atraso*`);
+        L.push(`  Valor original: ${formatBRL(i.base)}`);
+        L.push(`  Juros de atraso: + ${formatBRL(i.mora)}`);
+        L.push(`  *Valor para hoje (${hojeBr}): ${formatBRL(i.total)}*`);
+        L.push("");
       });
-      L.push("");
     }
     if (aVencer.length) {
       L.push("*A VENCER*");
       aVencer.forEach((i) => {
         const d = diasAtraso(i.venc);
-        L.push(`• ${i.tipo} — vence ${isoToBrDate(i.venc)}${d === 0 ? " (HOJE)" : ""} — ${formatBRL(i.valor)}`);
+        L.push(`• ${i.tipo} — vence ${isoToBrDate(i.venc)}${d === 0 ? " (HOJE)" : ""} — ${formatBRL(i.total)}`);
       });
       L.push("");
     }
@@ -82,6 +97,7 @@ function buildExtratoHTML(h: Hist): string {
       <td>${formatBRL(e.valor_principal)}</td>
       <td>${e.taxa}% ${e.periodo_taxa === "mensal" ? "a.m." : "a.d."}</td>
       <td>${formatBRL(e.juros_pago)}</td>
+      <td class="late">${e.status === "aberto" ? atrasoTxt(e.dias_atraso, e.mora) : "—"}</td>
       <td><b>${e.status === "aberto" ? formatBRL(e.devido) : "—"}</b></td>
       <td>${e.status === "quitado" ? st("QUITADO", "ok") : e.vencido ? st("VENCIDO", "bad") : st("EM ABERTO", "open")}</td>
     </tr>`)
@@ -93,10 +109,12 @@ function buildExtratoHTML(h: Hist): string {
       <td>${formatBRL(ch.valor)}</td>
       <td>${formatBRL(ch.juros)}</td>
       <td>${formatBRL(ch.juros_pago)}</td>
+      <td class="late">${ch.recebido ? "—" : atrasoTxt(ch.dias_atraso, ch.mora)}</td>
+      <td><b>${ch.recebido ? "—" : formatBRL(ch.devido)}</b></td>
       <td>${ch.recebido ? st("RECEBIDO", "ok") : ch.vencido ? st("VENCIDO", "bad") : st("EM ABERTO", "open")}</td>
     </tr>`)
     .join("");
-  const hoje = isoToBrDate(new Date().toISOString().slice(0, 10));
+  const hoje = isoToBrDate(localTodayISO());
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8" /><title>Extrato GR</title>
 <style>
   * { box-sizing: border-box; }
@@ -112,6 +130,9 @@ function buildExtratoHTML(h: Hist): string {
   .box .v { font-size: 18px; font-weight: 700; font-family: ui-monospace, Menlo, monospace; margin-top: 4px; }
   .box.main { background: #FFF4EF; border-color: #FF6B35; }
   .box.main .v { color: #C2410C; }
+  .box.bad { border-color: #DC2626; background: #FEF2F2; }
+  .box.bad .v { color: #DC2626; }
+  td.late { color: #DC2626; }
   h2 { font-size: 13px; letter-spacing: 1px; color: #334155; margin: 18px 0 8px; text-transform: uppercase; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e2e8f0; }
@@ -133,11 +154,12 @@ function buildExtratoHTML(h: Hist): string {
     <div class="box main"><div class="l">Total devido</div><div class="v">${formatBRL(r.total_devido)}</div></div>
     <div class="box"><div class="l">Juros pagos</div><div class="v">${formatBRL(r.juros_pagos)}</div></div>
     <div class="box"><div class="l">Juros a receber</div><div class="v">${formatBRL(r.juros_a_receber)}</div></div>
+    ${r.juros_atraso > 0 ? `<div class="box bad"><div class="l">Juros de atraso</div><div class="v">${formatBRL(r.juros_atraso)}</div></div>` : ""}
   </div>
   <h2>Empréstimos (${r.emp_qtd})</h2>
-  ${h.emprestimos.length ? `<table><thead><tr><th>Data</th><th>Vencimento</th><th>Valor</th><th>Taxa</th><th>Juros pagos</th><th>Deve</th><th>Status</th></tr></thead><tbody>${empRows}</tbody></table>` : `<p class="none">Nenhum empréstimo</p>`}
+  ${h.emprestimos.length ? `<table><thead><tr><th>Data</th><th>Vencimento</th><th>Valor</th><th>Taxa</th><th>Juros pagos</th><th>Atraso</th><th>Deve</th><th>Status</th></tr></thead><tbody>${empRows}</tbody></table>` : `<p class="none">Nenhum empréstimo</p>`}
   <h2>Cheques (${r.cheques_qtd})</h2>
-  ${h.cheques.length ? `<table><thead><tr><th>Cheque</th><th>Vencimento</th><th>Valor</th><th>Juros</th><th>Juros pagos</th><th>Status</th></tr></thead><tbody>${chRows}</tbody></table>` : `<p class="none">Nenhum cheque</p>`}
+  ${h.cheques.length ? `<table><thead><tr><th>Cheque</th><th>Vencimento</th><th>Valor</th><th>Juros</th><th>Juros pagos</th><th>Atraso</th><th>Deve</th><th>Status</th></tr></thead><tbody>${chRows}</tbody></table>` : `<p class="none">Nenhum cheque</p>`}
   <p class="foot">GR · Obrigado pela preferência.</p>
 </body></html>`;
 }
@@ -275,6 +297,11 @@ export default function ClienteHistorico() {
             <Text style={s.hint}>
               {r?.cheques_abertos ?? 0} cheque(s) em aberto · {r?.emp_abertos ?? 0} empréstimo(s) em aberto
             </Text>
+            {(r?.juros_atraso ?? 0) > 0 && (
+              <Text style={[s.lateText, { marginTop: 6 }]} testID="hist-juros-atraso">
+                ⚠️ Inclui {formatBRL(r?.juros_atraso ?? 0)} de juros de atraso
+              </Text>
+            )}
             <View style={s.splitRow}>
               <View style={{ flex: 1 }}>
                 <Text style={s.smallLabel}>✓ Juros pagos</Text>
@@ -340,6 +367,11 @@ export default function ClienteHistorico() {
                     <Text style={s.itemSmall}>Deve: <Text style={{ color: colors.textPrimary }}>{formatBRL(e.devido)}</Text></Text>
                   )}
                 </View>
+                {e.mora > 0 && (
+                  <Text style={s.lateText} testID={`hist-emp-mora-${e.emp_id}`}>
+                    ⚠️ Atraso {e.dias_atraso} dias: + {formatBRL(e.mora)} de juros
+                  </Text>
+                )}
               </TouchableOpacity>
             ))
           )}
@@ -373,6 +405,11 @@ export default function ClienteHistorico() {
                   <Text style={s.itemSmall}>Juros: <Text style={{ color: colors.textPrimary }}>{formatBRL(ch.juros)}</Text></Text>
                   <Text style={s.itemSmall}>Pagos: <Text style={{ color: colors.success }}>{formatBRL(ch.juros_pago)}</Text></Text>
                 </View>
+                {ch.mora > 0 && (
+                  <Text style={s.lateText} testID={`hist-cheque-mora-${ch.op_id}-${ch.idx}`}>
+                    ⚠️ Atraso {ch.dias_atraso} dias: + {formatBRL(ch.mora)} · Deve {formatBRL(ch.devido)}
+                  </Text>
+                )}
               </TouchableOpacity>
             ))
           )}
@@ -410,6 +447,7 @@ const s = StyleSheet.create({
   itemMeta: { color: colors.textSecondary, fontSize: 13 },
   itemRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
   itemSmall: { color: colors.textTertiary, fontSize: 13 },
+  lateText: { color: colors.danger, fontSize: 13, fontWeight: "700", marginTop: 2 },
   chip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   actions: { flexDirection: "row", gap: space.sm },
   waAction: { flex: 1.3, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", minHeight: 50, borderRadius: radius.pill, backgroundColor: "#25D366" },

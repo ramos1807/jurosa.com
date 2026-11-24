@@ -200,6 +200,56 @@ type JurosEvento = {
   data: string;
   detalhe: string;
 };
+// Juros de atraso (mora) sobre um valor, pela mesma taxa da operação.
+export function moraSobre(
+  valor: number,
+  taxa: number,
+  periodo: "mensal" | "diaria",
+  tipo: "simples" | "composto",
+  dias: number,
+): number {
+  if (!(dias > 0) || !(valor > 0)) return 0;
+  const i = (taxa || 0) / 100;
+  const t = periodo === "mensal" ? dias / 30 : dias;
+  const m = tipo === "composto" ? valor * (Math.pow(1 + i, t) - 1) : valor * i * t;
+  return round2(m);
+}
+
+// Resumo mês a mês: juros que entraram no caixa e despesas pagas.
+//  - Cheque recebido: juros do cheque contam no mês do recebimento.
+//  - Juros pagos (cheque ou empréstimo, inclusive renovação paga): mês do pagamento.
+//  - Despesa paga: mês do pagamento (ou do vencimento, se não houver data).
+type ResumoMes = { mes: string; juros_recebidos: number; despesas: number; resultado: number };
+function resumoMensalCalc(
+  ops: Operacao[],
+  emprestimos: Emprestimo[],
+  movimentos: Movimento[],
+): ResumoMes[] {
+  const map = new Map<string, ResumoMes>();
+  const add = (iso: string | null | undefined, k: "juros_recebidos" | "despesas", v: number) => {
+    const mes = String(iso || "").slice(0, 7);
+    if (mes.length < 7 || !(v > 0)) return;
+    const row = map.get(mes) || { mes, juros_recebidos: 0, despesas: 0, resultado: 0 };
+    row[k] = round2(row[k] + v);
+    row.resultado = round2(row.juros_recebidos - row.despesas);
+    map.set(mes, row);
+  };
+  const pagou = (p: any) => !(p?.tipo === "rolagem" && !p.pagar_agora);
+  for (const op of ops) {
+    for (const ch of op.cheques as any[]) {
+      if (ch.recebido) add(ch.data_recebimento || ch.vencimento, "juros_recebidos", ch.juros || 0);
+      for (const p of ch.juros_pagamentos || []) if (pagou(p)) add(p.data, "juros_recebidos", Number(p.valor || 0));
+    }
+  }
+  for (const e of emprestimos) {
+    for (const p of e.juros_pagamentos || []) if (pagou(p)) add(p.data, "juros_recebidos", Number(p.valor || 0));
+  }
+  for (const m of movimentos as any[]) {
+    if (m.tipo === "despesa" && m.pago) add(m.data_pagamento || m.vencimento || m.data, "despesas", m.valor || 0);
+  }
+  return Array.from(map.values()).sort((a, b) => b.mes.localeCompare(a.mes));
+}
+
 function jurosEventos(ops: Operacao[], emprestimos: Emprestimo[]): JurosEvento[] {
   const out: JurosEvento[] = [];
   for (const op of ops) {
@@ -1005,6 +1055,10 @@ export const localdb = {
     (stats as any).mov_retirada = round2(mov_retirada);
     (stats as any).mov_despesa = round2(mov_despesa_pagas);
     (stats as any).mov_despesa_a_pagar = round2(mov_despesa_a_pagar);
+    const esteMes = resumoMensalCalc(ops, emprestimos, movimentos).find((r) => r.mes === mesAtual);
+    (stats as any).mes_juros_recebidos = esteMes?.juros_recebidos ?? 0;
+    (stats as any).mes_despesas = esteMes?.despesas ?? 0;
+    (stats as any).mes_resultado = esteMes?.resultado ?? 0;
     (stats as any).juros_atraso_pendente = round2(emp_juros_pendente_atraso);
     return stats;
   },
@@ -1160,6 +1214,19 @@ export const localdb = {
     return { total: round2(total), qtd: items.length, items };
   },
 
+  resumoMensal: async () => {
+    const [ops, emprestimos, movimentos] = await Promise.all([
+      getList<Operacao>(K_OPERATIONS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
+      getList<Movimento>(K_MOVIMENTOS),
+    ]);
+    const meses = resumoMensalCalc(ops, emprestimos, movimentos);
+    const sum = (k: "juros_recebidos" | "despesas") => round2(meses.reduce((a, m) => a + m[k], 0));
+    const juros = sum("juros_recebidos");
+    const despesas = sum("despesas");
+    return { meses, total_juros: juros, total_despesas: despesas, total_resultado: round2(juros - despesas) };
+  },
+
   // Histórico completo de um cliente: todos os cheques e empréstimos, com
   // total devido (o que ainda falta receber) e juros já pagos.
   clienteHistorico: async (clientId: string) => {
@@ -1179,6 +1246,7 @@ export const localdb = {
     let devido = 0;
     let juros_pagos = 0;
     let juros_a_receber = 0;
+    let juros_atraso = 0;
 
     const cheques: any[] = [];
     for (const op of ops) {
@@ -1186,10 +1254,13 @@ export const localdb = {
       op.cheques.forEach((ch: any, idx: number) => {
         const venc = ch.vencimento || op.data_operacao;
         const jp = (ch.recebido ? ch.juros || 0 : 0) + (ch.juros_pago || 0);
+        const atraso = ch.recebido ? 0 : Math.max(0, -diasPara(venc));
+        const mora = moraSobre(ch.valor || 0, op.taxa, op.periodo_taxa, op.tipo_juros, atraso);
         juros_pagos += jp;
         if (!ch.recebido) {
-          devido += ch.valor || 0;
+          devido += (ch.valor || 0) + mora;
           juros_a_receber += ch.juros || 0;
+          juros_atraso += mora;
         }
         cheques.push({
           op_id: op.id,
@@ -1198,6 +1269,9 @@ export const localdb = {
           valor: ch.valor || 0,
           juros: ch.juros || 0,
           juros_pago: round2(jp),
+          dias_atraso: atraso,
+          mora,
+          devido: ch.recebido ? 0 : round2((ch.valor || 0) + mora),
           data_operacao: op.data_operacao,
           vencimento: venc,
           recebido: !!ch.recebido,
@@ -1211,14 +1285,17 @@ export const localdb = {
     for (const e of emprestimos) {
       if (!isDele(e.client_id, e.client_name)) continue;
       const jp = e.juros_pago || 0;
-      const jr =
-        e.status === "aberto"
-          ? Math.max(0, (e.juros_total || 0) - jp) + (e.juros_pendente || 0)
-          : 0;
+      const aberto = e.status === "aberto";
+      const atraso = aberto ? Math.max(0, -diasPara(e.data_vencimento)) : 0;
+      const mora = moraSobre(e.valor_principal || 0, e.taxa, e.periodo_taxa, e.tipo_juros, atraso);
+      const jr = aberto
+        ? Math.max(0, (e.juros_total || 0) - jp) + (e.juros_pendente || 0)
+        : 0;
       juros_pagos += jp;
-      if (e.status === "aberto") {
-        devido += (e.valor_principal || 0) + jr;
+      if (aberto) {
+        devido += (e.valor_principal || 0) + jr + mora;
         juros_a_receber += jr;
+        juros_atraso += mora;
       }
       emps.push({
         emp_id: e.id,
@@ -1226,7 +1303,9 @@ export const localdb = {
         juros_total: e.juros_total || 0,
         juros_pago: round2(jp),
         juros_a_receber: round2(jr),
-        devido: e.status === "aberto" ? round2((e.valor_principal || 0) + jr) : 0,
+        dias_atraso: atraso,
+        mora,
+        devido: aberto ? round2((e.valor_principal || 0) + jr + mora) : 0,
         taxa: e.taxa,
         periodo_taxa: e.periodo_taxa,
         data_emprestimo: e.data_emprestimo,
@@ -1254,6 +1333,7 @@ export const localdb = {
         total_devido: round2(devido),
         juros_pagos: round2(juros_pagos),
         juros_a_receber: round2(juros_a_receber),
+        juros_atraso: round2(juros_atraso),
         cheques_qtd: cheques.length,
         cheques_abertos: cheques.filter((c) => !c.recebido).length,
         emp_qtd: emps.length,

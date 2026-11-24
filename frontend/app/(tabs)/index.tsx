@@ -443,6 +443,28 @@ export default function Dashboard() {
             <Text style={s.hint}>Cheques + empréstimos feitos no mês · toque pra ver mês a mês</Text>
           </TouchableOpacity>
 
+          {/* Este mês: juros recebidos x despesas */}
+          <TouchableOpacity style={s.card} onPress={() => router.push("/resumo-mensal")} testID="dash-este-mes-card" activeOpacity={0.8}>
+            <Text style={s.eyebrowSmall}>ESTE MÊS · CAIXA</Text>
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 6 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.hint}>✓ Juros recebidos</Text>
+                <Text style={[s.midValue, { color: colors.success }]} testID="mes-juros-recebidos">
+                  {fmt((stats as any)?.mes_juros_recebidos ?? 0)}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.hint}>− Despesas do mês</Text>
+                <Text style={[s.midValue, { color: colors.danger }]} testID="mes-despesas">
+                  {fmt((stats as any)?.mes_despesas ?? 0)}
+                </Text>
+              </View>
+            </View>
+            <Text style={[s.hint, { marginTop: 6 }]} testID="mes-resultado">
+              Resultado: {fmt((stats as any)?.mes_resultado ?? 0)} · toque pra ver mês a mês
+            </Text>
+          </TouchableOpacity>
+
           {/* Devedores */}
           <TouchableOpacity style={s.devCard} onPress={() => router.push("/devedores")} testID="dash-devedores-card" activeOpacity={0.8}>
             <View style={s.devIcon}>
