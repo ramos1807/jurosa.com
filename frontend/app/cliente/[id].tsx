@@ -8,15 +8,139 @@ import {
   ActivityIndicator,
   RefreshControl,
   Linking,
+  Share,
+  Alert,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import { api } from "@/src/lib/api";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
+import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
 type Hist = Awaited<ReturnType<typeof api.clienteHistorico>>;
+
+const diasAtraso = (iso: string) => {
+  const hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  const v = new Date(`${iso}T00:00:00`);
+  return Math.floor((hoje.getTime() - v.getTime()) / 86400000);
+};
+
+// Mensagem de cobrança: total devido + itens vencidos e a vencer.
+function buildCobranca(h: Hist): string {
+  const nome = h.client?.nome || "";
+  const itens = [
+    ...h.emprestimos
+      .filter((e) => e.status === "aberto")
+      .map((e) => ({ tipo: "Empréstimo", venc: e.vencimento, valor: e.devido })),
+    ...h.cheques
+      .filter((c) => !c.recebido)
+      .map((c) => ({ tipo: `Cheque ${c.label.replace(/^Cheque /, "")}`, venc: c.vencimento, valor: c.valor })),
+  ].sort((a, b) => a.venc.localeCompare(b.venc));
+
+  const L: string[] = ["*GR*", "", `Olá ${nome}, segue o resumo do que está em aberto:`, ""];
+  L.push(`*Total devido: ${formatBRL(h.resumo.total_devido)}*`, "");
+  if (itens.length === 0) {
+    L.push("(Nenhum valor em aberto. Obrigado!)");
+  } else {
+    const vencidos = itens.filter((i) => diasAtraso(i.venc) > 0);
+    const aVencer = itens.filter((i) => diasAtraso(i.venc) <= 0);
+    if (vencidos.length) {
+      L.push("*VENCIDOS*");
+      vencidos.forEach((i) => {
+        L.push(`• ${i.tipo} — venceu ${isoToBrDate(i.venc)} (${diasAtraso(i.venc)} dias) — ${formatBRL(i.valor)}`);
+      });
+      L.push("");
+    }
+    if (aVencer.length) {
+      L.push("*A VENCER*");
+      aVencer.forEach((i) => {
+        const d = diasAtraso(i.venc);
+        L.push(`• ${i.tipo} — vence ${isoToBrDate(i.venc)}${d === 0 ? " (HOJE)" : ""} — ${formatBRL(i.valor)}`);
+      });
+      L.push("");
+    }
+  }
+  L.push("—", '_"Consagre ao Senhor tudo o que você faz, e os seus planos serão bem-sucedidos."_');
+  return L.join("\n").trim();
+}
+
+// Extrato em PDF: logo, resumo e tabelas de empréstimos e cheques.
+function buildExtratoHTML(h: Hist): string {
+  const c = h.client!;
+  const r = h.resumo;
+  const st = (label: string, cls: string) => `<span class="st ${cls}">${label}</span>`;
+  const empRows = h.emprestimos
+    .map((e) => `<tr>
+      <td>${isoToBrDate(e.data_emprestimo)}</td>
+      <td>${isoToBrDate(e.vencimento)}</td>
+      <td>${formatBRL(e.valor_principal)}</td>
+      <td>${e.taxa}% ${e.periodo_taxa === "mensal" ? "a.m." : "a.d."}</td>
+      <td>${formatBRL(e.juros_pago)}</td>
+      <td><b>${e.status === "aberto" ? formatBRL(e.devido) : "—"}</b></td>
+      <td>${e.status === "quitado" ? st("QUITADO", "ok") : e.vencido ? st("VENCIDO", "bad") : st("EM ABERTO", "open")}</td>
+    </tr>`)
+    .join("");
+  const chRows = h.cheques
+    .map((ch) => `<tr>
+      <td>${ch.label}</td>
+      <td>${isoToBrDate(ch.vencimento)}</td>
+      <td>${formatBRL(ch.valor)}</td>
+      <td>${formatBRL(ch.juros)}</td>
+      <td>${formatBRL(ch.juros_pago)}</td>
+      <td>${ch.recebido ? st("RECEBIDO", "ok") : ch.vencido ? st("VENCIDO", "bad") : st("EM ABERTO", "open")}</td>
+    </tr>`)
+    .join("");
+  const hoje = isoToBrDate(new Date().toISOString().slice(0, 10));
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8" /><title>Extrato GR</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 32px; }
+  .brand { text-align: center; }
+  .brand .logo { width: 100px; height: 100px; border-radius: 14px; display: block; margin: 0 auto; }
+  .brand p { color: #475569; margin: 6px 0 20px; font-size: 14px; }
+  .cli { border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 12px 0; margin-bottom: 16px; font-size: 14px; }
+  .cli b { font-size: 17px; }
+  .boxes { display: flex; gap: 10px; margin-bottom: 20px; }
+  .box { flex: 1; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .box .l { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .5px; }
+  .box .v { font-size: 18px; font-weight: 700; font-family: ui-monospace, Menlo, monospace; margin-top: 4px; }
+  .box.main { background: #FFF4EF; border-color: #FF6B35; }
+  .box.main .v { color: #C2410C; }
+  h2 { font-size: 13px; letter-spacing: 1px; color: #334155; margin: 18px 0 8px; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e2e8f0; }
+  th { background: #F1F5F9; color: #334155; font-size: 10px; text-transform: uppercase; }
+  td { font-family: ui-monospace, Menlo, monospace; }
+  .st { font-family: -apple-system, Arial, sans-serif; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 99px; border: 1px solid; }
+  .st.ok { color: #059669; border-color: #059669; }
+  .st.bad { color: #DC2626; border-color: #DC2626; }
+  .st.open { color: #C2410C; border-color: #FF6B35; }
+  .none { color: #64748b; font-size: 13px; }
+  .foot { margin-top: 26px; color: #64748b; text-align: center; font-size: 12px; }
+</style></head><body>
+  <div class="brand">
+    <img class="logo" src="${RECEIPT_LOGO}" alt="GR" />
+    <p>Extrato do Cliente · emitido em ${hoje}</p>
+  </div>
+  <div class="cli"><b>${c.nome}</b><br/>${c.cpf ? `CPF: ${c.cpf}` : ""}${c.cpf && c.telefone ? " · " : ""}${c.telefone ? `Tel: ${c.telefone}` : ""}</div>
+  <div class="boxes">
+    <div class="box main"><div class="l">Total devido</div><div class="v">${formatBRL(r.total_devido)}</div></div>
+    <div class="box"><div class="l">Juros pagos</div><div class="v">${formatBRL(r.juros_pagos)}</div></div>
+    <div class="box"><div class="l">Juros a receber</div><div class="v">${formatBRL(r.juros_a_receber)}</div></div>
+  </div>
+  <h2>Empréstimos (${r.emp_qtd})</h2>
+  ${h.emprestimos.length ? `<table><thead><tr><th>Data</th><th>Vencimento</th><th>Valor</th><th>Taxa</th><th>Juros pagos</th><th>Deve</th><th>Status</th></tr></thead><tbody>${empRows}</tbody></table>` : `<p class="none">Nenhum empréstimo</p>`}
+  <h2>Cheques (${r.cheques_qtd})</h2>
+  ${h.cheques.length ? `<table><thead><tr><th>Cheque</th><th>Vencimento</th><th>Valor</th><th>Juros</th><th>Juros pagos</th><th>Status</th></tr></thead><tbody>${chRows}</tbody></table>` : `<p class="none">Nenhum cheque</p>`}
+  <p class="foot">GR · Obrigado pela preferência.</p>
+</body></html>`;
+}
 
 function StatusChip({ label, color }: { label: string; color: string }) {
   return (
@@ -47,6 +171,57 @@ export default function ClienteHistorico() {
   const c = data?.client;
   const r = data?.resumo;
   const tel = (c?.telefone || "").replace(/\D/g, "");
+  const [pdfBusy, setPdfBusy] = useState(false);
+
+  const onCobrar = async () => {
+    if (!data) return;
+    const text = buildCobranca(data);
+    const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
+    const msg = encodeURIComponent(text);
+    const url = full ? `https://wa.me/${full}?text=${msg}` : `https://wa.me/?text=${msg}`;
+    try {
+      const ok = await Linking.canOpenURL(url);
+      if (!ok) throw new Error("WhatsApp não instalado");
+      await Linking.openURL(url);
+    } catch {
+      try {
+        await Share.share({ message: text });
+      } catch {
+        Alert.alert("Erro", "Não foi possível abrir o WhatsApp.");
+      }
+    }
+  };
+
+  const onExtrato = async () => {
+    if (!data?.client) return;
+    setPdfBusy(true);
+    try {
+      const html = buildExtratoHTML(data);
+      if (Platform.OS === "web") {
+        // Navegador: abre o extrato numa nova aba pra imprimir/salvar em PDF.
+        const w = (globalThis as any).open?.("", "_blank");
+        if (w) {
+          w.document.write(html);
+          w.document.close();
+        }
+        return;
+      }
+      const { uri } = await Print.printToFileAsync({ html });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          dialogTitle: "Enviar extrato",
+          UTI: "com.adobe.pdf",
+        });
+      } else {
+        Alert.alert("PDF salvo", uri);
+      }
+    } catch (e: any) {
+      Alert.alert("Erro ao gerar PDF", e?.message ?? "Falha");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
 
   return (
     <SafeAreaView style={s.safe} edges={["top"]}>
@@ -114,6 +289,24 @@ export default function ClienteHistorico() {
                 </Text>
               </View>
             </View>
+          </View>
+
+          {/* Ações: cobrança e extrato */}
+          <View style={s.actions}>
+            <TouchableOpacity style={s.waAction} onPress={onCobrar} testID="hist-cobrar">
+              <Ionicons name="logo-whatsapp" size={20} color="#0a0a0a" />
+              <Text style={s.waActionText}>Cobrar no WhatsApp</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.pdfAction} onPress={onExtrato} disabled={pdfBusy} testID="hist-extrato">
+              {pdfBusy ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : (
+                <>
+                  <Ionicons name="document-text-outline" size={20} color={colors.primary} />
+                  <Text style={s.pdfActionText}>Extrato PDF</Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
 
           {/* Empréstimos */}
@@ -218,5 +411,10 @@ const s = StyleSheet.create({
   itemRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
   itemSmall: { color: colors.textTertiary, fontSize: 13 },
   chip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
+  actions: { flexDirection: "row", gap: space.sm },
+  waAction: { flex: 1.3, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", minHeight: 50, borderRadius: radius.pill, backgroundColor: "#25D366" },
+  waActionText: { color: "#0a0a0a", fontSize: 15, fontWeight: "800" },
+  pdfAction: { flex: 1, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", minHeight: 50, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.primary },
+  pdfActionText: { color: colors.primary, fontSize: 15, fontWeight: "700" },
   chipText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5 },
 });

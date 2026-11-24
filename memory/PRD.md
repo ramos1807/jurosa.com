@@ -19,6 +19,7 @@ App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso 
 - Recibos PDF (cheque, proposta, empréstimo) mostram a logo dourada GR no topo (base64 em src/lib/receiptLogo.ts, funciona offline).
 - Teclado: folhas Nova despesa, Editar valor (despesa), Nota, Aporte/Retirada/Despesa do Painel e Novo/Editar Cliente sobem acima do teclado (KeyboardAvoidingView do keyboard-controller + Modal statusBarTranslucent).
 - Histórico do cliente (/cliente/[id], toque no card em Clientes): total devido (cheques abertos + capital e juros de empréstimos abertos), juros pagos, juros a receber, lista de empréstimos e cheques com status; toque abre o detalhe. Botão WhatsApp se tiver telefone. localdb.clienteHistorico (casa por client_id ou pelo nome, se a operação não tiver client_id).
+- No histórico: "Cobrar no WhatsApp" (mensagem pronta com total devido, VENCIDOS com dias de atraso e A VENCER; vai pro número do cliente) e "Extrato PDF" (logo GR, resumo, tabelas de empréstimos e cheques; compartilha pelo menu do celular; no navegador abre em nova aba).
 
 ## Regras recentes
 - Despesa não paga com vencimento HOJE fica amarela (badge "VENCE HOJE"); vencida = vermelha.
