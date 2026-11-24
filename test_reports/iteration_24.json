@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 24: frontend-only test of the cheque-interest fix for saldo disponível and juros recebidos (localdb.dashboard). Ran at localhost:3000, 390x844, clearing localStorage and seeding jurosa.* keys each run; no PIN. All requested items PASS with no pageerrors. (1) Main-agent seed: saldo disponível R$ 4.130,00, Juros total '✓ Recebido' R$ 80,00 and ESTE MÊS juros recebidos R$ 80,00, all as expected. (2) Real UI flow: aporte of 5000, then a cheque created in Nova (1000, 5% mensal, 30d, líquido 950) gives saldo R$ 4.050,00 and recebido 0. After Prorrogar (+1 mês, Pagar agora) the saldo is R$ 4.100,00 (+50), recebido R$ 50,00 and Este mês R$ 50,00. The vencimento moved 24/12/2026 → 24/01/2027 and the history entry shows '💰 +30d · R$ 50,00 (pago)'. (3) Cheque received (seeded recebido=true, the same data shape api.receberCheque writes) plus an open loan (1000 principal, 40 juros_pago) gives saldo R$ 4.140,00, recebido R$ 140,00 and Este mês R$ 140,00, all as expected, so loan juros are still counted. 'Marcar como aberto' through the UI drops these to 3.140 / 90 / 90, as expected. (4) Painel and /resumo-mensal load without errors. Web-preview limitation: the 'Marcar como Recebido' button uses a 3-button Alert.alert, which is a no-op in react-native-web, so nothing happens on web (this blocks the web UI path only). The receive step was therefore verified by seeding storage. Native is unaffected.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Painel Juros total card", "issue": "Inconsistent totals. 'Juros total' (juros_total_consolidado = op.total_juros + loan juros_total) does not include renewal juros paid (rolagem pagar_agora), while '✓ Recebido' does. Example: total R$ 50, recebido R$ 50, a receber R$ 50, so recebido + a receber exceeds the total. With the main-agent seed: total 80, recebido 80, a receber 50. Add the cheque juros_pago from rolagem/juros payments (and pending rolagem juros) to juros_total_consolidado. Ref: src/lib/localdb.ts:1087,1112", "testID": "juros-consolidado", "priority": "MEDIUM"},
+      {"component": "Painel Capital na rua", "issue": "valor_emprestado_bruto/capital_na_rua uses cheques_liquido of ALL operations, including cheques already received. With the seed it shows R$ 1.520,00 (950 + 570) although only cheque 001 (950) is outstanding, and the hint '2 cheques' counts received cheques too. The saldo math is still right because received face is added back, but the displayed 'Capital na rua' is overstated. Ref: src/lib/localdb.ts:1051,1123", "testID": "valor-emprestado-bruto", "priority": "MEDIUM"},
+      {"component": "Operação detail cheque label", "issue": "After a paid renewal, the cheque hero shows R$ 1.000,00 with the label 'A receber (face − juros pagos + mora)', but the value is face + juros_pendente (nothing is subtracted). The label is misleading. Ref: app/operacao/[id].tsx:591,622", "testID": "detail-cheque-0", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Saldo disponível after Amortizar capital (code review, not executed)", "issue": "amortizarCheque reduces ch.valor and logs ch.amortizacoes, but dashboard() never adds the amortizations to saldo_disponivel. Example: amortize 300 of a 1000 cheque, then receive it: saldo gets +700 instead of +1000, so 300 of cash is lost. Add the sum of ch.amortizacoes to the saldo (and to resumo if relevant). Ref: src/lib/localdb.ts:744-767, 1058-1064", "affected_testIDs": ["amortizar-cheque-0", "saldo-disponivel"]},
+      {"flow": "Web preview: Marcar como Recebido / delete history entry", "issue": "toggleCheque (receive) and del-pg-cheque use Alert.alert with buttons, which is a no-op on react-native-web, so these actions are impossible in the web preview. Native is OK. Optional: use a custom Modal with testIDs (also makes E2E testable). Ref: app/operacao/[id].tsx:353, ~715", "affected_testIDs": ["toggle-cheque-0", "del-pg-cheque-0-0"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/painel_seed.png", ".screenshots/prorrog_modal.png", ".screenshots/after_toggle.png", ".screenshots/resumo.png"],
+  "action_items": [
+    "Include renewal and paid cheque juros in juros_total_consolidado and cheques_juros so that Total ≥ Recebido + A receber (localdb.ts:1087,1112).",
+    "Make 'Capital na rua' count only open cheques' liquido (unreceived) plus open loans, and keep the saldo formula equivalent (e.g. saldo = aportes − retiradas − despesas + juros pagos + received face − liquido of all cheques stays as is; compute capital_na_rua separately).",
+    "Add cheque amortizacoes to saldo_disponivel (cash received from the client).",
+    "Fix the cheque hero label 'A receber (face − juros pagos + mora)' to match the value (face + juros pendente).",
+    "Optional: replace the multi-button Alert.alert in operacao/[id].tsx with a custom Modal so it works on web."
+  ],
+  "critical_code_review_comments": [
+    "Potential double count: receberJurosCheque (tipo 'juros', default amount = ch.juros − juros_pago) adds to juros_pago. If that cheque is later received, both ch.juros (inside the face) and juros_pago count as recebido and saldo. It is not used by any UI today (no call site), but guard it if it is re-enabled.",
+    "The renewal modal preview always uses simple interest (face*i*dias/30), while prorrogarCheque uses calcularJuros with tipo_juros. For composto the preview can differ from the stored value. Ref: app/operacao/[id].tsx:814",
+    "The duplicate testID 'saldo-disponivel' is used in two places on the Painel (index.tsx:317 and :360). Rename one (e.g. 'resumo-saldo-disponivel').",
+    "localdb.ts is 2150 lines, well over the 700-line guideline."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested checks (5/5); 3 additional consistency issues found"},
+  "seed_data_creation": "Browser localStorage only (cleared and seeded per run): movimentos m1 TEST_aporte 5000, client TEST_UI Cliente, ops o1/o2, loan e1. No server data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The browser clock reads 2026-11-24. AsyncStorage on web maps to localStorage keys jurosa.*.v1 (clients use the 'nome' field). Alert.alert with buttons is a no-op on web, so to test receive, seed recebido=true + data_recebimento. Nova flow: choose-cheque → input-cliente-nome, input-taxa, input-valor-0 (typed digits are cents: '100000' = 1.000,00), input-venc-0 DD/MM/AAAA → btn-salvar redirects to /operacao/{id}. In the renewal modal, '+1 mês' and '💰 Pagar agora' have no testIDs; use get_by_text.",
+  "rca_of_issue": "The original bug is verified fixed. dashboard() now adds cheque juros_pago to saldo_disponivel and adds received-cheque juros + juros_pago to juros_recebido_consolidado. resumoMensalCalc already counted both."
+}

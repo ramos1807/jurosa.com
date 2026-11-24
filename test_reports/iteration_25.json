@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 25: frontend-only retest of the dashboard() fixes in localdb.ts. Ran at localhost:3000, 390x844, clearing localStorage and seeding jurosa.* keys for each run; no PIN; browser date 2026-11-24. No pageerrors. ALL REQUESTED CHECKS PASS: (S1, main-agent seed) saldo 4.130, Total 130, Recebido 80, A receber 50, Capital na rua 950, hint '1 cheques · 0 empréstimos', A receber bruto 1.000, Este mês 80. (S2, S1 + cheque amortized 300) saldo 3.480 (the +300 is included), Capital 1.600 (950+650), Total 180, Recebido 80, A receber 100. (S3, loan 1000 with juros_total 100, paid rolagem 50, juros paid 20, pending rolagem 30) saldo 4.070, Total 180, Recebido 70, A receber 110 (not reduced by the paid renewal), Capital 1.000, hint '0 cheques · 1 empréstimos', bruto 1.110. (S4, cheque with pending rolagem 50) Total 100, Recebido 0, A receber 100, bruto 1.050, with no double count. In every case Recebido + A receber = Total. The duplicate testID is fixed: 'saldo-disponivel' appears once, plus 'saldo-caixa'. The cheque detail label is now 'Valor a receber'. /resumo-mensal, /juros-mensal, /operacao/:id and /emprestimo/:id all load. Remaining inconsistencies: the dashboard fix (2) was not applied to the loan detail screen or the client report, and 3 smaller ones are listed below.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Empréstimo detail hero (Juros hoje / Valor a receber)", "issue": "Still uses the old formula juros_total + pendente + atraso − juros_pago, where juros_pago includes paid rolagem. With seed S3 the detail shows Juros hoje R$ 60 / Valor a receber R$ 1.060, while the Painel shows A receber 110 / bruto 1.110. Apply the same rule as dashboard(): max(0, juros_total − (juros_pago − rolagem paga)) + pendente + atraso. Ref: app/emprestimo/[id].tsx:469", "testID": "n/a (hero)", "priority": "MEDIUM"},
+      {"component": "Client report / Devedores (localdb.ts report by client)", "issue": "Loan jr = max(0, juros_total − juros_pago) + juros_pendente: the same old formula, so paid renewal reduces the contracted juros still owed. Cheques there also ignore juros_pendente in juros_a_receber and devido. Ref: src/lib/localdb.ts:1358-1361, 1390-1392", "testID": "n/a", "priority": "MEDIUM"},
+      {"component": "Empréstimo detail history", "issue": "An unpaid rolagem entry (pagar_agora=false, R$ 30) is shown as 'R$ 30,00 · Recebido em 24/11/2026'. It should say pendente / no final, like the cheque history '⏳ ... (no final)'. Ref: app/emprestimo/[id].tsx:~651", "testID": "n/a", "priority": "LOW"},
+      {"component": "Painel Juros total card subtitle", "issue": "'Cheques: R$ X · Empréstimos: R$ Y' uses cheques_juros/emprestimos_juros, which exclude renewal juros, so the two values don't add up to the Total (S1: Cheques 80 + Empréstimos 0 ≠ Total 130). Include rolagem juros in these sub-values. Ref: app/(tabs)/index.tsx:423", "testID": "card-juros-consolidado", "priority": "LOW"},
+      {"component": "Painel '⚠️ Juros de mora pendente'", "issue": "Shown for loan juros_pendente that comes only from an unpaid renewal (loan not overdue), with the text 'Acumulado das dívidas vencidas'. This is misleading: it is renewal juros, not mora. Ref: app/(tabs)/index.tsx:425-433", "testID": "card-juros-consolidado", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Painel Juros total → /juros-mensal", "issue": "With combined seed o1+o2+o4+e1 the Painel total is R$ 380, but /juros-mensal 'TOTAL DE JUROS' is R$ 330, because jurosEventos skips unpaid rolagem (pagar_agora=false). The card says 'Toque pra ver por mês', so the user sees two different totals. Either include pending rolagem in jurosEventos or exclude it from juros_total_consolidado. Ref: src/lib/localdb.ts:334, 374", "affected_testIDs": ["juros-consolidado"]}
+    ],
+    "design_issues": [{"screen": "Painel", "issues": ["Pluralization: '1 cheques · 1 empréstimos' should be singular when the count is 1."]}],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/S1_main.png", ".screenshots/S2_amort.png", ".screenshots/S3_loan.png", ".screenshots/S4_pend.png"],
+  "action_items": [
+    "Apply the dashboard a-receber rule (do not count paid rolagem against the contracted juros) in app/emprestimo/[id].tsx:469 and in the client report at localdb.ts:1390. Also add cheque juros_pendente to the report's juros_a_receber/devido.",
+    "Label unpaid rolagem entries in the loan history as pending instead of 'Recebido em'.",
+    "Make the Painel 'Cheques · Empréstimos' subtitle include renewal juros so it sums to the Total.",
+    "Align the /juros-mensal total with the Painel juros_total_consolidado for pending rolagem.",
+    "Optional: rename/retext the 'Juros de mora pendente' warning when it comes from pending renewals; fix singular/plural in the Capital na rua hint."
+  ],
+  "critical_code_review_comments": [
+    "zerarJurosPendenteEmprestimo zeroes juros_pendente but leaves the rolagem (pagar_agora=false) entries, so they remain in emp_rolagem_juros. That juros stays in Total forever but is never in Recebido or A receber.",
+    "There is no dedicated way to pay a loan's pending renewal juros. Paying it through receberJurosEmprestimo (tipo 'juros') raises juros_pago without lowering juros_pendente. The dashboard then reduces the contracted a receber and also keeps the pendente, so it gets counted twice until the user taps 'Zerar'.",
+    "A cheque received while it has juros_pendente > 0 drops that pendente from A receber, but it stays in Total via cheques_rolagem_juros and is never counted as Recebido.",
+    "localdb.ts is ~2180 lines, well over the 700-line guideline."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested checks (5/5); 1 integration and 5 UI consistency issues found"},
+  "seed_data_creation": "Browser localStorage only (cleared and seeded per run): movimentos m1 TEST_aporte 5000, ops o1/o2/o3/o4, loan e1, client_name TEST_Cli. No server data.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The browser date is 2026-11-24. Seed by writing localStorage jurosa.operations.v1 / jurosa.emprestimos.v1 / jurosa.movimentos.v1 / jurosa.clients.v1 and then reloading. Painel testIDs: saldo-disponivel, saldo-caixa, valor-emprestado-bruto, a-receber-bruto, patrimonio-total, juros-consolidado (Recebido and A receber have no testIDs; read the text of card-juros-consolidado), mes-juros-recebidos. The browser_automation tool rewrites screenshot paths that contain expressions, so use literal names.",
+  "rca_of_issue": "dashboard() now computes saldo, capital na rua, total, recebido and a receber consistently. The remaining gaps come from duplicated formulas elsewhere (emprestimo detail and the client report) that were not updated, and from jurosEventos (juros-mensal) using a different rule for pending rolagem."
+}

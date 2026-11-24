@@ -357,7 +357,7 @@ export default function Dashboard() {
                   <Text style={s.hint}>Entradas reais − saídas reais</Text>
                 </View>
               </View>
-              <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="saldo-disponivel">
+              <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="saldo-caixa">
                 {fmt(stats?.saldo_disponivel ?? 0)}
               </Text>
             </View>
@@ -368,7 +368,7 @@ export default function Dashboard() {
                 <Ionicons name="trending-up" size={18} color={colors.textSecondary} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: "600" }}>Capital na rua</Text>
-                  <Text style={s.hint}>{(stats?.cheques_qtd ?? 0)} cheques · {(stats?.emprestimos_abertos ?? 0)} empréstimos</Text>
+                  <Text style={s.hint}>{((stats as any)?.cheques_aberto_qtd ?? 0)} cheque(s) · {(stats?.emprestimos_abertos ?? 0)} empréstimo(s)</Text>
                 </View>
               </View>
               <Text style={{ color: colors.textSecondary, fontFamily: "monospace", fontSize: 15, fontWeight: "700" }} testID="valor-emprestado-bruto">

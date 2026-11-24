@@ -331,7 +331,8 @@ function jurosEventos(ops: Operacao[], emprestimos: Emprestimo[]): JurosEvento[]
     });
     for (const ch of op.cheques as any[]) {
       for (const p of ch.juros_pagamentos || []) {
-        if (p?.tipo !== "rolagem" || !p.pagar_agora) continue;
+        // Renovação (paga ou a pagar) = juros novos feitos no mês da renovação
+        if (p?.tipo !== "rolagem") continue;
         const pd = String(p.data || "").slice(0, 10);
         const valor = Number(p.valor || 0);
         if (pd.length < 7 || !(valor > 0)) continue;
@@ -371,8 +372,7 @@ function jurosEventos(ops: Operacao[], emprestimos: Emprestimo[]): JurosEvento[]
       let valor = Number(p.valor || 0);
       if (!(valor > 0)) continue;
       if (p.tipo === "rolagem") {
-        // Renovação: juros novos (não fazem parte do contratado).
-        if (!p.pagar_agora) continue; // ainda não recebido
+        // Renovação (paga ou a pagar): juros novos, contam no mês da renovação.
       } else {
         // Pagamento de juros/quitação: o que cobre os juros contratados já
         // foi contado no mês do empréstimo; só o excedente é juros novo.
@@ -952,6 +952,12 @@ export const localdb = {
     let cheques_recebidos_qtd = 0;
     let cheques_aberto_face = 0;
     let cheques_aberto_qtd = 0;
+    let cheques_juros_pago = 0;
+    let cheques_juros_recebidos = 0;
+    let cheques_amortizado = 0;
+    let cheques_rolagem_juros = 0;
+    let cheques_liquido_aberto = 0;
+    let cheques_juros_pendente = 0;
     let despesas_total = 0;
 
     const now = new Date();
@@ -971,12 +977,24 @@ export const localdb = {
         mes_operacoes += 1;
       }
       for (const ch of op.cheques) {
+        const c: any = ch;
+        // Juros pagos em dinheiro pelo cliente (receber juros / renovação paga)
+        cheques_juros_pago += c.juros_pago || 0;
+        // Amortizações: dinheiro que o cliente já devolveu
+        for (const a of c.amortizacoes || []) cheques_amortizado += Number(a?.valor || 0);
+        // Juros de renovações (pagas ou pendentes) entram no total de juros
+        for (const p of c.juros_pagamentos || []) {
+          if (p?.tipo === "rolagem") cheques_rolagem_juros += Number(p.valor || 0);
+        }
         if (ch.recebido) {
+          cheques_juros_recebidos += ch.juros || 0;
           cheques_recebidos_face += ch.valor;
           cheques_recebidos_qtd += 1;
         } else {
           cheques_aberto_face += ch.valor;
           cheques_aberto_qtd += 1;
+          cheques_liquido_aberto += Math.max(0, ch.valor - (ch.juros || 0));
+          cheques_juros_pendente += c.juros_pendente || 0;
         }
       }
     }
@@ -989,16 +1007,26 @@ export const localdb = {
     let emp_juros_a_receber = 0;
     let emp_juros_pendente_atraso = 0;
     let emp_capital_aberto = 0;
+    let emp_rolagem_juros = 0;
     for (const e of emprestimos) {
       emprestimos_principal += e.valor_principal;
       emprestimos_juros += e.juros_total;
       emp_juros_recebido += e.juros_pago || 0;
       emp_juros_pendente_atraso += e.juros_pendente || 0;
+      let rolagemPaga = 0;
+      for (const p of (e.juros_pagamentos || []) as any[]) {
+        if (p?.tipo === "rolagem") {
+          emp_rolagem_juros += Number(p.valor || 0);
+          if (p.pagar_agora) rolagemPaga += Number(p.valor || 0);
+        }
+      }
       if (e.status === "aberto") {
         emprestimos_abertos += 1;
         emp_capital_aberto += e.valor_principal;
+        // Juros contratados ainda não pagos + juros de renovação pendentes
         emp_juros_a_receber +=
-          (e.juros_total || 0) - (e.juros_pago || 0);
+          Math.max(0, (e.juros_total || 0) - ((e.juros_pago || 0) - rolagemPaga)) +
+          (e.juros_pendente || 0);
       }
       despesas_total += e.despesa || 0;
       if ((e.data_emprestimo || "") >= monthStart) {
@@ -1047,11 +1075,14 @@ export const localdb = {
 
     // Saldo disponível em caixa:
     //   entradas_caixa (aportes + cheques recebidos)
+    // + juros pagos em dinheiro (cheques e empréstimos)
     // − saídas_caixa  (retiradas + despesas pagas)
     // − capital_na_rua_liquido (dinheiro que está com o cliente)
     const saldo_disponivel =
       entradas_caixa +
       cheques_recebidos_face +
+      cheques_juros_pago +
+      cheques_amortizado +
       emp_juros_recebido -
       saidas_caixa -
       capital_na_rua_liquido;
@@ -1063,21 +1094,24 @@ export const localdb = {
         for (const ch of op.cheques)
           if (!ch.recebido) s += ch.juros || 0;
         return acc + s;
-      }, 0),
+      }, 0) + cheques_juros_pendente,
     );
 
-    // Valor bruto a receber = capital aberto + juros + juros de mora pendentes
-    // (valor de face do cheque já inclui os juros — não somar de novo)
+    // Valor bruto a receber = capital aberto + juros a receber
+    // (valor de face do cheque já inclui os juros — não somar de novo;
+    //  emp_juros_a_receber já inclui juros pendentes de renovação)
     const valor_a_receber_bruto =
       saldo_a_receber +
+      cheques_juros_pendente +
       emp_capital_aberto +
-      emp_juros_a_receber +
-      emp_juros_pendente_atraso;
+      emp_juros_a_receber;
+    const juros_total_geral =
+      cheques_juros + cheques_rolagem_juros + emprestimos_juros + emp_rolagem_juros;
 
     const stats: DashboardStats = {
       capital_emprestado: round2(cheques_liquido + emprestimos_principal),
       saldo_a_receber: round2(saldo_a_receber + emp_capital_aberto),
-      juros_total: round2(cheques_juros + emprestimos_juros),
+      juros_total: round2(juros_total_geral),
       juros_a_receber: round2(juros_a_receber + emp_juros_a_receber),
       despesas_total: round2(despesas_total),
       liquido_empresa: round2(
@@ -1102,8 +1136,10 @@ export const localdb = {
       mes_juros: round2(mes_juros),
       mes_operacoes,
       total_clientes: clients.length,
-      juros_total_consolidado: round2(cheques_juros + emprestimos_juros),
-      juros_recebido_consolidado: round2(emp_juros_recebido),
+      juros_total_consolidado: round2(juros_total_geral),
+      juros_recebido_consolidado: round2(
+        emp_juros_recebido + cheques_juros_recebidos + cheques_juros_pago,
+      ),
       juros_a_receber_consolidado: round2(
         juros_a_receber + emp_juros_a_receber,
       ),
@@ -1111,8 +1147,9 @@ export const localdb = {
     };
     // Aliases used by legacy screens (same numbers under different names)
     (stats as any).saldo_disponivel = round2(saldo_disponivel);
-    (stats as any).valor_emprestado_bruto = round2(capital_na_rua_liquido);
-    (stats as any).capital_na_rua = round2(capital_na_rua_liquido);
+    (stats as any).cheques_aberto_qtd = cheques_aberto_qtd;
+    (stats as any).valor_emprestado_bruto = round2(cheques_liquido_aberto + emp_capital_aberto);
+    (stats as any).capital_na_rua = round2(cheques_liquido_aberto + emp_capital_aberto);
     (stats as any).mov_aporte = round2(mov_aporte);
     (stats as any).mov_retirada = round2(mov_retirada);
     (stats as any).mov_despesa = round2(mov_despesa_pagas);
@@ -1320,8 +1357,8 @@ export const localdb = {
         const mora = moraSobre(ch.valor || 0, op.taxa, op.periodo_taxa, op.tipo_juros, atraso);
         juros_pagos += jp;
         if (!ch.recebido) {
-          devido += (ch.valor || 0) + mora;
-          juros_a_receber += ch.juros || 0;
+          devido += (ch.valor || 0) + (ch.juros_pendente || 0) + mora;
+          juros_a_receber += (ch.juros || 0) + (ch.juros_pendente || 0);
           juros_atraso += mora;
         }
         cheques.push({
@@ -1333,7 +1370,7 @@ export const localdb = {
           juros_pago: round2(jp),
           dias_atraso: atraso,
           mora,
-          devido: ch.recebido ? 0 : round2((ch.valor || 0) + mora),
+          devido: ch.recebido ? 0 : round2((ch.valor || 0) + (ch.juros_pendente || 0) + mora),
           data_operacao: op.data_operacao,
           vencimento: venc,
           recebido: !!ch.recebido,
@@ -1350,8 +1387,12 @@ export const localdb = {
       const aberto = e.status === "aberto";
       const atraso = aberto ? Math.max(0, -diasPara(e.data_vencimento)) : 0;
       const mora = moraSobre(e.valor_principal || 0, e.taxa, e.periodo_taxa, e.tipo_juros, atraso);
+      const rolagemPaga = (e.juros_pagamentos || []).reduce(
+        (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
+        0,
+      );
       const jr = aberto
-        ? Math.max(0, (e.juros_total || 0) - jp) + (e.juros_pendente || 0)
+        ? Math.max(0, (e.juros_total || 0) - (jp - rolagemPaga)) + (e.juros_pendente || 0)
         : 0;
       juros_pagos += jp;
       if (aberto) {

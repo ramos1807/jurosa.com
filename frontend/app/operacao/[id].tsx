@@ -619,7 +619,7 @@ export default function OperacaoDetalhe() {
                 {formatBRL(isReceived ? (c.valor || 0) : valorAReceberHoje)}
               </Text>
               <Text style={{ color: colors.textTertiary, fontSize: 11, marginTop: 2 }}>
-                {isReceived ? "Valor recebido" : (pago > 0 ? "A receber (face − juros pagos + mora)" : "Valor a receber")}
+                {isReceived ? "Valor recebido" : "Valor a receber"}
               </Text>
               {!isReceived && isOverdue && moraInformativa > 0.01 && (
                 <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", gap: 6 }}>

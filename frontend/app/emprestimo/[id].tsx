@@ -463,10 +463,15 @@ export default function EmprestimoDetalhe() {
       }
     }
     juros_atraso = Math.round(juros_atraso * 100) / 100;
-    // Valor a receber = principal + juros_original + juros_pendente + mora − juros_pago
+    // Valor a receber = principal + juros contratados não pagos + juros de
+    // renovação pendentes + mora. Renovações pagas não abatem o contratado.
     const jurosPendente = emp.juros_pendente || 0;
-    const jurosPago = emp.juros_pago || 0;
-    const juros_hoje_raw = emp.juros_total + jurosPendente + juros_atraso - jurosPago;
+    const rolagemPaga = (emp.juros_pagamentos || []).reduce(
+      (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
+      0,
+    );
+    const jurosPago = Math.max(0, (emp.juros_pago || 0) - rolagemPaga);
+    const juros_hoje_raw = Math.max(0, emp.juros_total - jurosPago) + jurosPendente + juros_atraso;
     const juros_hoje = Math.round(Math.max(0, juros_hoje_raw) * 100) / 100;
     const valor_com_juros = Math.round((emp.valor_principal + juros_hoje) * 100) / 100;
     return { juros_atraso, juros_hoje, valor_com_juros, dias_atraso };

@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 26: frontend-only retest of the iteration_25 MEDIUM items. Ran at localhost:3000, 390x844, browser date 2026-11-24. For each run I cleared localStorage, seeded the jurosa.* keys (iteration_25 seed shapes o1/o2/o4/e1, client TEST_Cli) and reloaded. No PIN, no pageerrors. ALL 4 REQUESTED CHECKS PASS. (1) Loan detail, S3 (loan only): Valor a receber R$ 1.110,00 and Juros hoje R$ 110,00, matching the Painel (A receber 110, bruto 1.110, saldo 4.070, Total 180, Recebido 70). (2) /cliente/TEST_c1 with the combined seed: Total devido 3.160 (1000 + 1050 + 1110), Juros pagos 150, Juros a receber 260. The loan card shows 'Deve: R$ 1.110,00'. S4 alone: devido 1.050 and a receber 100, so the cheque's juros_pendente is included. (3) Combined seed: Painel Juros total R$ 410 = /juros-mensal TOTAL R$ 410 (8 lançamentos, both renovações listed). S4: 100 = 100. (4) Regression check. S1: saldo 4.130, Recebido 80, A receber 50, Capital 950, bruto 1.000, mes-juros-recebidos 80. S4: Total 100, Recebido 0, A receber 100, bruto 1.050. Combined: saldo 2.250, Capital 2.900, bruto 3.160, and Recebido 150 + A receber 260 = Total 410. The hint now reads '2 cheque(s) · 1 empréstimo(s)'. The LOW items from iteration_25 are still open (listed below).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Empréstimo detail history", "issue": "STILL OPEN (LOW, from iteration_25). An unpaid rolagem (pagar_agora=false, R$ 30) is listed under 'HISTÓRICO DE JUROS RECEBIDOS' as 'R$ 30,00 · Recebido em 09/11/2026'. It should be marked pendente / no final. Ref: app/emprestimo/[id].tsx history list", "testID": "n/a", "priority": "LOW"},
+      {"component": "Painel Juros total subtitle", "issue": "STILL OPEN (LOW). 'Cheques: R$ 130 · Empréstimos: R$ 100' doesn't add up to the Total of R$ 410 because renewal juros are not included (combined seed). Ref: app/(tabs)/index.tsx ~line 423", "testID": "card-juros-consolidado", "priority": "LOW"},
+      {"component": "Painel 'Juros de mora pendente' warning", "issue": "STILL OPEN (LOW). Shown as 'R$ 30,00 · Acumulado das dívidas vencidas' for a loan that is not overdue; the R$ 30 is pending renewal juros, not mora.", "testID": "card-juros-consolidado", "priority": "LOW"},
+      {"component": "Client history cheque card", "issue": "Minor. The card for a cheque with an unpaid renewal (o4) shows only 'Juros: R$ 50 · Pagos: R$ 0'. The R$ 50 juros_pendente counts in Total devido but is not shown on the card (loan cards do show 'Deve:'). Consider showing 'Deve: R$ 1.050' or 'Pendente: R$ 50'. Ref: app/cliente/[id].tsx ~line 368", "testID": "hist-cheque-<op>-<idx>", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/it26_S3_detail.png", ".screenshots/it26_all_painel.png", ".screenshots/it26_jm.png", ".screenshots/it26_hist.png"],
+  "action_items": [
+    "LOW: Mark unpaid rolagem entries in the loan history as pending instead of 'Recebido em'.",
+    "LOW: Include renewal juros in the Painel 'Cheques · Empréstimos' subtitle so it sums to the Total.",
+    "LOW: Retext or split the 'Juros de mora pendente' warning when the value comes from pending renewals.",
+    "LOW: Show pending/devido on the client-history cheque card."
+  ],
+  "critical_code_review_comments": [
+    "jurosEventos counts loan non-rolagem payments above juros_total as new juros, but dashboard juros_total_consolidado does not. If a user pays a loan's pending renewal through receberJurosEmprestimo (tipo 'juros') so that juros_pago exceeds juros_total, /juros-mensal and the Painel total will differ again (edge case, see the iteration_25 note about there being no dedicated pay-pending flow).",
+    "The a-receber formula max(0, juros_total − (juros_pago − rolagemPaga)) + juros_pendente is now repeated in 3 places (dashboard, clienteHistorico, emprestimo/[id].tsx). Extract it into one exported helper so they cannot drift apart again.",
+    "localdb.ts is ~2180 lines, well over the 700-line guideline."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested checks (4/4)"},
+  "seed_data_creation": "Browser localStorage only (cleared and seeded per run): movimentos TEST_m1 aporte 5000, client TEST_c1 'TEST_Cli', ops TEST_o1 (open 1000/50 with paid rolagem 50), TEST_o2 (received 600/30), TEST_o4 (open 1000/50 with pending rolagem 50), loan TEST_e1 (1000, juros_total 100, rolagem paid 50 + juros 20 + rolagem pending 30, juros_pago 70, juros_pendente 30, venc 2027-06-30). No server data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Browser date 2026-11-24. Seed localStorage jurosa.operations.v1 / emprestimos.v1 / movimentos.v1 / clients.v1 and reload. Expected values for the combined seed (o1+o2+o4+e1): saldo 2.250, Capital 2.900, bruto 3.160, Total 410, Recebido 150, A receber 260, /juros-mensal 410, client devido 3.160. Client history testIDs: hist-total-devido, hist-juros-pagos, hist-juros-receber, hist-emp-<id>, hist-cheque-<opId>-<idx>.",
+  "rca_of_issue": "The iteration_25 MEDIUM gaps came from duplicated formulas. All three call sites now use the same rule, and jurosEventos counts every renewal, so the totals agree."
+}
