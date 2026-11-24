@@ -8,11 +8,11 @@ import {
   FlatList,
   Alert,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   Linking,
+  ScrollView,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -216,15 +216,15 @@ export default function Clientes() {
         )}
       />
 
-      <Modal visible={showAdd} animationType="slide" transparent onRequestClose={closeModal}>
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Modal visible={showAdd} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={closeModal}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={styles.modalBackdrop} onPress={closeModal} />
-          <KeyboardAwareScrollView
-            style={{ flexGrow: 0, maxHeight: "85%" }}
+          <ScrollView
+            style={{ flexGrow: 0, maxHeight: "90%" }}
             contentContainerStyle={styles.modalSheet}
             keyboardShouldPersistTaps="handled"
-            bottomOffset={20}
             showsVerticalScrollIndicator={false}
+            testID="cliente-sheet"
           >
             <View style={styles.dragHandle} />
             <Text style={styles.modalTitle}>
@@ -284,8 +284,8 @@ export default function Clientes() {
                 {editingId ? "Salvar alterações" : "Salvar"}
               </Text>
             </TouchableOpacity>
-          </KeyboardAwareScrollView>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
