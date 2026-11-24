@@ -24,6 +24,7 @@ import * as Sharing from "expo-sharing";
 import { api, Client, Operacao } from "@/src/lib/api";
 import { formatBRL, formatCurrencyInput, isoToBrDate, parseBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
+import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
 export default function OperacaoDetalhe() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -195,6 +196,7 @@ export default function OperacaoDetalhe() {
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
   .brand { text-align: center; margin-bottom: 4px; }
+  .brand .logo { width: 110px; height: 110px; border-radius: 14px; display: block; margin: 0 auto; }
   .brand h1 { color: #FF6B35; margin: 0; font-size: 28px; letter-spacing: -0.5px; }
   .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 0 0 18px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 14px 0; }
@@ -214,7 +216,7 @@ export default function OperacaoDetalhe() {
 </head>
 <body>
   <div class="brand">
-    <h1>GR</h1>
+    <img class="logo" src="${RECEIPT_LOGO}" alt="GR" />
     <p>Resumo da Troca de Cheques</p>
   </div>
 

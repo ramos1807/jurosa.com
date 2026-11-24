@@ -13,7 +13,7 @@ import {
   Platform,
   Alert,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView as KbAvoid } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -604,15 +604,15 @@ export default function Dashboard() {
       </ScrollView>
 
       {/* Modal de movimento */}
-      <Modal visible={!!showMov} animationType="slide" transparent onRequestClose={() => setShowMov(null)}>
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      <Modal visible={!!showMov} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={() => setShowMov(null)}>
+        <KbAvoid behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity style={s.backdrop} onPress={() => setShowMov(null)} />
-          <KeyboardAwareScrollView
-            style={{ flexGrow: 0 }}
+          <ScrollView
+            style={{ flexGrow: 0, maxHeight: "90%" }}
             contentContainerStyle={s.sheet}
             keyboardShouldPersistTaps="handled"
-            bottomOffset={20}
             showsVerticalScrollIndicator={false}
+            testID="mov-sheet"
           >
             <View style={s.drag} />
             <Text style={s.sheetTitle}>
@@ -648,8 +648,8 @@ export default function Dashboard() {
             >
               {movSaving ? <ActivityIndicator color="#0a0a0a" /> : <Text style={s.saveBtnText}>Confirmar</Text>}
             </TouchableOpacity>
-          </KeyboardAwareScrollView>
-        </View>
+          </ScrollView>
+        </KbAvoid>
       </Modal>
     </SafeAreaView>
   );

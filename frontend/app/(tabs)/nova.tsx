@@ -32,6 +32,7 @@ import {
 } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 import { storage } from "@/src/utils/storage";
+import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
 type ChequeDraft = {
   observacao: string;
@@ -566,6 +567,7 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
   .brand { text-align: center; margin-bottom: 4px; }
+  .brand .logo { width: 110px; height: 110px; border-radius: 14px; display: block; margin: 0 auto; }
   .brand h1 { color: #FF6B35; margin: 0; font-size: 28px; }
   .brand p { color: #475569; margin: 6px 0 24px; font-size: 14px; }
   .pill { display:inline-block; background:#FEF3C7; color:#92400E; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:0.5px; }
@@ -585,7 +587,7 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
   .approval { margin-top: 28px; padding: 16px; border: 2px dashed #FF6B35; border-radius: 10px; text-align: center; color: #C2410C; font-weight: 600; }
 </style></head><body>
   <div class="brand">
-    <h1>GR</h1>
+    <img class="logo" src="${RECEIPT_LOGO}" alt="GR" />
     <p>Proposta de Troca de Cheques <span class="pill">AGUARDANDO APROVAÇÃO</span></p>
   </div>
   <div class="grid">

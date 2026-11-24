@@ -11,8 +11,9 @@ import {
   Alert,
   ActivityIndicator,
   RefreshControl,
+  ScrollView as SheetScroll,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView as KbAvoid } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,6 +21,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, radius, space } from "@/src/lib/theme";
 import { getAuthToken } from "@/src/lib/api";
 
+// Folha do editor sobe junto com o teclado.
+const kbBehavior = Platform.OS === "ios" ? "padding" : "height";
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 const authH = (): Record<string, string> => {
   const t = getAuthToken();
@@ -330,9 +333,11 @@ export default function NotasScreen() {
         visible={!!editing}
         animationType="slide"
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={close}
       >
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+        <KbAvoid behavior={kbBehavior} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity
             style={{
               ...StyleSheet.absoluteFillObject,
@@ -340,12 +345,12 @@ export default function NotasScreen() {
             }}
             onPress={close}
           />
-          <View style={[styles.sheet, { maxHeight: "92%" }]}>
-            <KeyboardAwareScrollView
-              bottomOffset={24}
+          <View style={[styles.sheet, { maxHeight: "92%", flexShrink: 1 }]}>
+            <SheetScroll
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 16 }}
+              testID="nota-editor-sheet"
             >
               <View style={styles.drag} />
               <Text style={styles.sheetTitle}>
@@ -434,9 +439,9 @@ export default function NotasScreen() {
                   <Text style={styles.saveBtnText}>Salvar</Text>
                 )}
               </TouchableOpacity>
-            </KeyboardAwareScrollView>
+            </SheetScroll>
           </View>
-        </View>
+        </KbAvoid>
       </Modal>
 
       {/* Confirm delete */}

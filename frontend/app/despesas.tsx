@@ -11,8 +11,9 @@ import {
   Alert,
   ActivityIndicator,
   RefreshControl,
+  ScrollView as SheetScroll,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView as KbAvoid } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -29,6 +30,9 @@ import {
 import { colors, radius, space } from "@/src/lib/theme";
 
 import { getAuthToken } from "@/src/lib/api";
+
+// Folhas com campos: sobem junto com o teclado.
+const kbBehavior = Platform.OS === "ios" ? "padding" : "height";
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 const authH = (): Record<string, string> => {
   const t = getAuthToken();
@@ -567,9 +571,11 @@ export default function DespesasScreen() {
         visible={showAdd}
         animationType="slide"
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setShowAdd(false)}
       >
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+        <KbAvoid behavior={kbBehavior} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity
             style={{
               ...StyleSheet.absoluteFillObject,
@@ -577,12 +583,12 @@ export default function DespesasScreen() {
             }}
             onPress={() => setShowAdd(false)}
           />
-          <KeyboardAwareScrollView
-            style={[styles.sheet, { maxHeight: "90%" }]}
+          <SheetScroll
+            style={[styles.sheet, { maxHeight: "90%", flexGrow: 0 }]}
             contentContainerStyle={{ padding: space.xl, paddingBottom: space.xxl }}
-            bottomOffset={20}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            testID="desp-add-sheet"
           >
             <View style={styles.drag} />
             <Text style={styles.sheetTitle}>Nova despesa</Text>
@@ -738,8 +744,8 @@ export default function DespesasScreen() {
                 <Text style={styles.saveBtnText}>Salvar</Text>
               )}
             </TouchableOpacity>
-          </KeyboardAwareScrollView>
-        </View>
+          </SheetScroll>
+        </KbAvoid>
       </Modal>
 
       {/* Modal: editar valor */}
@@ -747,9 +753,11 @@ export default function DespesasScreen() {
         visible={!!editing}
         animationType="slide"
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setEditing(null)}
       >
-        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+        <KbAvoid behavior={kbBehavior} keyboardVerticalOffset={16} style={{ flex: 1, justifyContent: "flex-end" }}>
           <TouchableOpacity
             style={{
               ...StyleSheet.absoluteFillObject,
@@ -757,12 +765,12 @@ export default function DespesasScreen() {
             }}
             onPress={() => setEditing(null)}
           />
-          <KeyboardAwareScrollView
-            style={{ flexGrow: 0 }}
+          <SheetScroll
+            style={{ flexGrow: 0, maxHeight: "90%" }}
             contentContainerStyle={styles.sheet}
             keyboardShouldPersistTaps="handled"
-            bottomOffset={20}
             showsVerticalScrollIndicator={false}
+            testID="desp-edit-sheet"
           >
             <View style={styles.drag} />
             <Text style={styles.sheetTitle}>Editar valor</Text>
@@ -797,8 +805,8 @@ export default function DespesasScreen() {
                 <Text style={styles.saveBtnText}>Salvar</Text>
               )}
             </TouchableOpacity>
-          </KeyboardAwareScrollView>
-        </View>
+          </SheetScroll>
+        </KbAvoid>
       </Modal>
       {/* Modal: confirmar exclusão (com suporte a séries) */}
       <Modal
