@@ -219,33 +219,66 @@ export function moraSobre(
 //  - Cheque recebido: juros do cheque contam no mês do recebimento.
 //  - Juros pagos (cheque ou empréstimo, inclusive renovação paga): mês do pagamento.
 //  - Despesa paga: mês do pagamento (ou do vencimento, se não houver data).
-type ResumoMes = { mes: string; juros_recebidos: number; despesas: number; resultado: number };
+type ResumoItem = { data: string; nome: string; detalhe: string; valor: number };
+type ResumoMes = {
+  mes: string;
+  juros_recebidos: number;
+  despesas: number;
+  resultado: number;
+  itens_juros: ResumoItem[];
+  itens_despesas: ResumoItem[];
+};
 function resumoMensalCalc(
   ops: Operacao[],
   emprestimos: Emprestimo[],
   movimentos: Movimento[],
 ): ResumoMes[] {
   const map = new Map<string, ResumoMes>();
-  const add = (iso: string | null | undefined, k: "juros_recebidos" | "despesas", v: number) => {
-    const mes = String(iso || "").slice(0, 7);
+  const add = (
+    iso: string | null | undefined,
+    k: "juros_recebidos" | "despesas",
+    v: number,
+    nome: string,
+    detalhe: string,
+  ) => {
+    const data = String(iso || "").slice(0, 10);
+    const mes = data.slice(0, 7);
     if (mes.length < 7 || !(v > 0)) return;
-    const row = map.get(mes) || { mes, juros_recebidos: 0, despesas: 0, resultado: 0 };
+    const row = map.get(mes) || {
+      mes, juros_recebidos: 0, despesas: 0, resultado: 0, itens_juros: [], itens_despesas: [],
+    };
     row[k] = round2(row[k] + v);
     row.resultado = round2(row.juros_recebidos - row.despesas);
+    (k === "juros_recebidos" ? row.itens_juros : row.itens_despesas).push({ data, nome, detalhe, valor: round2(v) });
     map.set(mes, row);
   };
   const pagou = (p: any) => !(p?.tipo === "rolagem" && !p.pagar_agora);
+  const tipoPg = (p: any) =>
+    p?.tipo === "rolagem" ? "renovação" : p?.tipo === "quitacao" ? "quitação" : "juros pagos";
   for (const op of ops) {
+    const nome = op.client_name || "Sem cliente";
     for (const ch of op.cheques as any[]) {
-      if (ch.recebido) add(ch.data_recebimento || ch.vencimento, "juros_recebidos", ch.juros || 0);
-      for (const p of ch.juros_pagamentos || []) if (pagou(p)) add(p.data, "juros_recebidos", Number(p.valor || 0));
+      const chq = `Cheque ${[ch.banco, ch.numero].filter(Boolean).join(" ")}`.trim();
+      if (ch.recebido) add(ch.data_recebimento || ch.vencimento, "juros_recebidos", ch.juros || 0, nome, `${chq} · recebido`);
+      for (const p of ch.juros_pagamentos || []) {
+        if (pagou(p)) add(p.data, "juros_recebidos", Number(p.valor || 0), nome, `${chq} · ${tipoPg(p)}`);
+      }
     }
   }
   for (const e of emprestimos) {
-    for (const p of e.juros_pagamentos || []) if (pagou(p)) add(p.data, "juros_recebidos", Number(p.valor || 0));
+    const nome = e.client_name || "Sem cliente";
+    for (const p of e.juros_pagamentos || []) {
+      if (pagou(p)) add(p.data, "juros_recebidos", Number(p.valor || 0), nome, `Empréstimo · ${tipoPg(p)}`);
+    }
   }
   for (const m of movimentos as any[]) {
-    if (m.tipo === "despesa" && m.pago) add(m.data_pagamento || m.vencimento || m.data, "despesas", m.valor || 0);
+    if (m.tipo === "despesa" && m.pago) {
+      add(m.data_pagamento || m.vencimento || m.data, "despesas", m.valor || 0, m.descricao || "Despesa", m.categoria || "");
+    }
+  }
+  for (const r of map.values()) {
+    r.itens_juros.sort((a, b) => a.data.localeCompare(b.data));
+    r.itens_despesas.sort((a, b) => a.data.localeCompare(b.data));
   }
   return Array.from(map.values()).sort((a, b) => b.mes.localeCompare(a.mes));
 }

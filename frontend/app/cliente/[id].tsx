@@ -10,13 +10,11 @@ import {
   Linking,
   Share,
   Alert,
-  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import * as Print from "expo-print";
-import * as Sharing from "expo-sharing";
+import { sharePdf } from "@/src/lib/pdfShare";
 import { api } from "@/src/lib/api";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
@@ -218,26 +216,7 @@ export default function ClienteHistorico() {
     if (!data?.client) return;
     setPdfBusy(true);
     try {
-      const html = buildExtratoHTML(data);
-      if (Platform.OS === "web") {
-        // Navegador: abre o extrato numa nova aba pra imprimir/salvar em PDF.
-        const w = (globalThis as any).open?.("", "_blank");
-        if (w) {
-          w.document.write(html);
-          w.document.close();
-        }
-        return;
-      }
-      const { uri } = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, {
-          mimeType: "application/pdf",
-          dialogTitle: "Enviar extrato",
-          UTI: "com.adobe.pdf",
-        });
-      } else {
-        Alert.alert("PDF salvo", uri);
-      }
+      await sharePdf(buildExtratoHTML(data), "Enviar extrato");
     } catch (e: any) {
       Alert.alert("Erro ao gerar PDF", e?.message ?? "Falha");
     } finally {
