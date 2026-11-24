@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/lib/api";
 import { formatBRL } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
+import { CaixaChart } from "@/src/components/CaixaChart";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const nomeMes = (ym: string) => {
@@ -56,6 +57,8 @@ export default function ResumoMensal() {
           contentContainerStyle={{ padding: space.lg, paddingBottom: 80, gap: space.sm }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />}
           ListHeaderComponent={
+            <View>
+            <CaixaChart meses={data?.meses ?? []} />
             <View style={s.summary}>
               <Text style={s.eyebrow}>TOTAL GERAL</Text>
               <View style={s.row}>
@@ -69,6 +72,7 @@ export default function ResumoMensal() {
                 </View>
               </View>
               <Text style={s.lbl}>Resultado: <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>{formatBRL(data?.total_resultado ?? 0)}</Text></Text>
+            </View>
             </View>
           }
           ListEmptyComponent={
