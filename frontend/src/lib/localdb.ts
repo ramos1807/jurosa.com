@@ -1160,6 +1160,110 @@ export const localdb = {
     return { total: round2(total), qtd: items.length, items };
   },
 
+  // Histórico completo de um cliente: todos os cheques e empréstimos, com
+  // total devido (o que ainda falta receber) e juros já pagos.
+  clienteHistorico: async (clientId: string) => {
+    const [ops, clients, emprestimos] = await Promise.all([
+      getList<Operacao>(K_OPERATIONS),
+      getList<Client>(K_CLIENTS),
+      getList<Emprestimo>(K_EMPRESTIMOS),
+    ]);
+    const client = clients.find((c) => c.id === clientId) || null;
+    const nome = (client?.nome || "").trim().toLowerCase();
+    const isDele = (cid?: string | null, cname?: string) =>
+      cid ? cid === clientId : !!nome && (cname || "").trim().toLowerCase() === nome;
+    const today = parseDate(todayISO()).getTime();
+    const diasPara = (iso: string) =>
+      Math.round((parseDate(iso).getTime() - today) / 86400000);
+
+    let devido = 0;
+    let juros_pagos = 0;
+    let juros_a_receber = 0;
+
+    const cheques: any[] = [];
+    for (const op of ops) {
+      if (!isDele(op.client_id, op.client_name)) continue;
+      op.cheques.forEach((ch: any, idx: number) => {
+        const venc = ch.vencimento || op.data_operacao;
+        const jp = (ch.recebido ? ch.juros || 0 : 0) + (ch.juros_pago || 0);
+        juros_pagos += jp;
+        if (!ch.recebido) {
+          devido += ch.valor || 0;
+          juros_a_receber += ch.juros || 0;
+        }
+        cheques.push({
+          op_id: op.id,
+          idx,
+          label: ch.banco ? `${ch.banco} ${ch.numero || ""}`.trim() : `Cheque ${ch.numero || idx + 1}`,
+          valor: ch.valor || 0,
+          juros: ch.juros || 0,
+          juros_pago: round2(jp),
+          data_operacao: op.data_operacao,
+          vencimento: venc,
+          recebido: !!ch.recebido,
+          data_recebimento: ch.data_recebimento || null,
+          vencido: !ch.recebido && diasPara(venc) < 0,
+        });
+      });
+    }
+
+    const emps: any[] = [];
+    for (const e of emprestimos) {
+      if (!isDele(e.client_id, e.client_name)) continue;
+      const jp = e.juros_pago || 0;
+      const jr =
+        e.status === "aberto"
+          ? Math.max(0, (e.juros_total || 0) - jp) + (e.juros_pendente || 0)
+          : 0;
+      juros_pagos += jp;
+      if (e.status === "aberto") {
+        devido += (e.valor_principal || 0) + jr;
+        juros_a_receber += jr;
+      }
+      emps.push({
+        emp_id: e.id,
+        valor_principal: e.valor_principal || 0,
+        juros_total: e.juros_total || 0,
+        juros_pago: round2(jp),
+        juros_a_receber: round2(jr),
+        devido: e.status === "aberto" ? round2((e.valor_principal || 0) + jr) : 0,
+        taxa: e.taxa,
+        periodo_taxa: e.periodo_taxa,
+        data_emprestimo: e.data_emprestimo,
+        vencimento: e.data_vencimento,
+        status: e.status,
+        data_quitacao: e.data_quitacao || null,
+        vencido: e.status === "aberto" && diasPara(e.data_vencimento) < 0,
+      });
+    }
+
+    // Abertos primeiro (por vencimento), depois quitados/recebidos (mais recentes).
+    const ord = (a: any, b: any, aberto: (x: any) => boolean) => {
+      const oa = aberto(a), ob = aberto(b);
+      if (oa !== ob) return oa ? -1 : 1;
+      return oa
+        ? (a.vencimento || "").localeCompare(b.vencimento || "")
+        : (b.vencimento || "").localeCompare(a.vencimento || "");
+    };
+    cheques.sort((a, b) => ord(a, b, (x) => !x.recebido));
+    emps.sort((a, b) => ord(a, b, (x) => x.status === "aberto"));
+
+    return {
+      client,
+      resumo: {
+        total_devido: round2(devido),
+        juros_pagos: round2(juros_pagos),
+        juros_a_receber: round2(juros_a_receber),
+        cheques_qtd: cheques.length,
+        cheques_abertos: cheques.filter((c) => !c.recebido).length,
+        emp_qtd: emps.length,
+        emp_abertos: emps.filter((e) => e.status === "aberto").length,
+      },
+      cheques,
+      emprestimos: emps,
+    };
+  },
+
   devedores: async () => {
     const [ops, clients, emprestimos] = await Promise.all([
       getList<Operacao>(K_OPERATIONS),

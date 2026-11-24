@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Contacts from "expo-contacts";
 
@@ -23,6 +23,7 @@ import { formatCPF, formatPhone } from "@/src/lib/format";
 import { colors, radius, space } from "@/src/lib/theme";
 
 export default function Clientes() {
+  const router = useRouter();
   const [clientes, setClientes] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
@@ -188,7 +189,12 @@ export default function Clientes() {
           ) : null
         }
         renderItem={({ item }) => (
-          <View style={styles.card} testID={`cliente-${item.id}`}>
+          <TouchableOpacity
+            style={styles.card}
+            testID={`cliente-${item.id}`}
+            onPress={() => router.push(`/cliente/${item.id}`)}
+            activeOpacity={0.7}
+          >
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{item.nome.charAt(0).toUpperCase()}</Text>
             </View>
@@ -197,6 +203,7 @@ export default function Clientes() {
               <Text style={styles.cardMeta}>
                 {item.cpf || "—"} {item.telefone ? ` · ${item.telefone}` : ""}
               </Text>
+              <Text style={styles.cardHint}>Toque para ver o histórico</Text>
             </View>
             <TouchableOpacity
               onPress={() => openEdit(item)}
@@ -212,7 +219,7 @@ export default function Clientes() {
             >
               <Ionicons name="trash-outline" size={18} color={colors.danger} />
             </TouchableOpacity>
-          </View>
+          </TouchableOpacity>
         )}
       />
 
@@ -340,6 +347,7 @@ const styles = StyleSheet.create({
   },
   cardName: { color: colors.textPrimary, fontSize: 15, fontWeight: "600" },
   cardMeta: { color: colors.textTertiary, fontSize: 12, fontFamily: "monospace", marginTop: 2 },
+  cardHint: { color: colors.primary, fontSize: 11, marginTop: 3 },
   empty: { alignItems: "center", marginTop: 80, gap: 8 },
   emptyText: { color: colors.textSecondary, fontSize: 14, fontWeight: "600", marginTop: 8 },
   emptyHint: { color: colors.textTertiary, fontSize: 12 },

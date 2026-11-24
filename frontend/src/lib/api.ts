@@ -131,6 +131,7 @@ export const api = {
   dividas: () => localdb.dividas(),
   dividasPagas: () => localdb.dividasPagas(),
   devedores: () => localdb.devedores(),
+  clienteHistorico: (id: string) => localdb.clienteHistorico(id),
   jurosPorMes: () => localdb.jurosPorMes(),
 
   // ---------------- Push / IAP (disabled offline) ----------------
