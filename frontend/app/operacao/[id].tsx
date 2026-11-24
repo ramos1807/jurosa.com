@@ -63,7 +63,7 @@ export default function OperacaoDetalhe() {
   // Texto formatado conforme o modelo solicitado
   const buildReceiptText = (o: Operacao): string => {
     const lines: string[] = [];
-    lines.push("*Juro.SA*");
+    lines.push("*GR*");
     lines.push("Resumo da Troca de Cheques");
     lines.push("");
     lines.push(`Cliente: ${o.client_name || "—"}`);
@@ -111,7 +111,7 @@ export default function OperacaoDetalhe() {
   // — Termina com versículo
   const buildCobrancaWhatsApp = (o: Operacao): string => {
     const lines: string[] = [];
-    lines.push("*Juro.SA*");
+    lines.push("*GR*");
     lines.push("");
     lines.push(`Olá ${o.client_name || ""}, segue lembrete dos seus cheques:`);
     lines.push("");
@@ -190,7 +190,7 @@ export default function OperacaoDetalhe() {
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
-<title>Recibo Juro.SA</title>
+<title>Recibo GR</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
@@ -214,7 +214,7 @@ export default function OperacaoDetalhe() {
 </head>
 <body>
   <div class="brand">
-    <h1>Juro.SA</h1>
+    <h1>GR</h1>
     <p>Resumo da Troca de Cheques</p>
   </div>
 

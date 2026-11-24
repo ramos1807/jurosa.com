@@ -60,7 +60,7 @@ export const bioAvailable = async () => {
 export const bioAuthenticate = async () => {
   try {
     const r = await LocalAuthentication.authenticateAsync({
-      promptMessage: "Desbloquear Juro.SA",
+      promptMessage: "Desbloquear GR",
       cancelLabel: "Usar PIN",
       disableDeviceFallback: true,
     });

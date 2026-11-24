@@ -508,7 +508,7 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
   const buildPropostaTexto = (): string => {
     if (!preview) return "";
     const lines: string[] = [];
-    lines.push("*Juro.SA — Proposta de Troca de Cheques*");
+    lines.push("*GR — Proposta de Troca de Cheques*");
     lines.push("");
     if (clienteNome) lines.push(`Cliente: ${clienteNome}`);
     lines.push(`Data da operação: ${dataOperacaoText || isoToBrDate(todayISO())}`);
@@ -562,7 +562,7 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
       : "";
     return `
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8" /><title>Proposta Juro.SA</title>
+<html lang="pt-BR"><head><meta charset="utf-8" /><title>Proposta GR</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #0f172a; padding: 36px; }
   .brand { text-align: center; margin-bottom: 4px; }
@@ -585,7 +585,7 @@ function ChequeForm({ onBack, autoRestore = false }: { onBack: () => void; autoR
   .approval { margin-top: 28px; padding: 16px; border: 2px dashed #FF6B35; border-radius: 10px; text-align: center; color: #C2410C; font-weight: 600; }
 </style></head><body>
   <div class="brand">
-    <h1>Juro.SA</h1>
+    <h1>GR</h1>
     <p>Proposta de Troca de Cheques <span class="pill">AGUARDANDO APROVAÇÃO</span></p>
   </div>
   <div class="grid">

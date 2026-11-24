@@ -66,7 +66,7 @@ export default function Devedores() {
     }
     const full = tel.length <= 11 ? `55${tel}` : tel;
     const partes: string[] = [];
-    partes.push("*Juro.SA*");
+    partes.push("*GR*");
     partes.push("");
     partes.push(`Olá ${it.client_name}, segue lembrete do seu saldo em aberto:`);
     partes.push("");

@@ -47,7 +47,7 @@ export async function exportBackup(): Promise<void> {
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(fileUri, {
       mimeType: "application/json",
-      dialogTitle: "Salvar backup Juro.SA",
+      dialogTitle: "Salvar backup GR",
       UTI: "public.json",
     });
   }
