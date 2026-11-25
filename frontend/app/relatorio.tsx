@@ -47,7 +47,7 @@ export default function Relatorio() {
       `🧾 *Despesas:* ${formatBRL(stats.despesas_total + (stats.mov_despesa || 0))}`,
       ``,
       `⚠️ *Devedores:* ${devedores?.qtd_clientes ?? 0} cliente(s) - ${formatBRL(devedores?.total_devedores ?? 0)}`,
-      `📋 *Dívidas em aberto:* ${dividas?.qtd ?? 0} (vencido: ${formatBRL(dividas?.total_vencido ?? 0)})`,
+      `📋 *Dívidas em aberto:* ${dividas?.qtd ?? 0} (vencido c/ juros: ${formatBRL(dividas?.total_vencido ?? 0)})`,
       `✅ *Dívidas pagas (histórico):* ${pagas?.qtd ?? 0} - ${formatBRL(pagas?.total ?? 0)}`,
       ``,
       `🔄 *Movimentações*`,
@@ -106,7 +106,7 @@ export default function Relatorio() {
             <Row label="Total devido (com juros hoje)" value={formatBRL(devedores?.total_devedores ?? 0)} warning />
             <Row label="A receber hoje (juros e atraso)" value={formatBRL(dividas?.total_hoje ?? 0)} accent />
             <Row label="Dívidas em aberto" value={`${dividas?.qtd ?? 0}`} />
-            <Row label="Total vencido" value={formatBRL(dividas?.total_vencido ?? 0)} danger />
+            <Row label="Total vencido (com juros e atraso)" value={formatBRL(dividas?.total_vencido ?? 0)} danger />
             <Row label="Dívidas pagas (histórico)" value={`${pagas?.qtd ?? 0} - ${formatBRL(pagas?.total ?? 0)}`} accent />
           </View>
 

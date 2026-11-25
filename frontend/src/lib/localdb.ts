@@ -1173,7 +1173,6 @@ export const localdb = {
     const today = todayISO();
     const items: any[] = [];
     let total_aberto = 0;
-    let total_vencido = 0;
 
     for (const op of ops) {
       for (let idx = 0; idx < op.cheques.length; idx++) {
@@ -1207,7 +1206,6 @@ export const localdb = {
           observacao: ch.observacao || "",
         });
         total_aberto += ch.valor;
-        if (vencido) total_vencido += ch.valor;
       }
     }
 
@@ -1245,7 +1243,6 @@ export const localdb = {
         observacao: e.observacoes || "",
       });
       total_aberto += e.valor_principal;
-      if (vencido) total_vencido += e.valor_principal;
     }
 
     items.sort(
@@ -1254,7 +1251,9 @@ export const localdb = {
     );
     return {
       total_aberto: round2(total_aberto),
-      total_vencido: round2(total_vencido),
+      total_vencido: round2(
+        items.reduce((a, it) => a + (it.vencido ? it.valor_hoje ?? it.valor ?? 0 : 0), 0),
+      ),
       total_hoje: round2(items.reduce((a, it) => a + (it.valor_hoje || 0), 0)),
       qtd: items.length,
       items,

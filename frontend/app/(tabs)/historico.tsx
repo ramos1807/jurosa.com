@@ -101,8 +101,8 @@ export default function Historico() {
         </View>
         <View style={styles.summaryDivider} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.summaryLabel}>Vencido</Text>
-          <Text style={[styles.summaryValue, { color: colors.danger }]}>
+          <Text style={styles.summaryLabel}>Vencido c/ juros</Text>
+          <Text style={[styles.summaryValue, { color: colors.danger }]} testID="total-vencido">
             {formatBRL(data?.total_vencido ?? 0)}
           </Text>
         </View>
