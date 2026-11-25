@@ -36,9 +36,9 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="nova"
         options={{
-          title: "Nova",
+          title: "Cheques",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "add-circle" : "add-circle-outline"} size={28} color={color} />
+            <Ionicons name={focused ? "document-text" : "document-text-outline"} size={24} color={color} />
           ),
         }}
       />

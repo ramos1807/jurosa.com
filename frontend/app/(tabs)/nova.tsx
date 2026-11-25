@@ -43,7 +43,6 @@ type ChequeDraft = {
 const emptyCheque = (): ChequeDraft => ({ observacao: "", valorText: "", vencimentoText: "" });
 
 export default function NovaOperacao() {
-  const router = useRouter();
   const params = useLocalSearchParams<{ tipo?: string }>();
   const [tipo, setTipo] = useState<"escolher" | "cheque">(
     params.tipo === "cheque" ? "cheque" : "escolher",
@@ -112,8 +111,8 @@ export default function NovaOperacao() {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <View style={styles.chooserBox}>
-          <Text style={styles.chooserTitle}>Nova operação</Text>
-          <Text style={styles.chooserSubtitle}>Escolha o tipo de operação</Text>
+          <Text style={styles.chooserTitle}>Cheques</Text>
+          <Text style={styles.chooserSubtitle}>Continue um rascunho ou comece uma nova operação</Text>
           <TouchableOpacity
             style={styles.choiceCard}
             onPress={() => {
@@ -126,22 +125,8 @@ export default function NovaOperacao() {
               <Ionicons name="document-text" size={28} color={colors.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.choiceTitle}>Troca de Cheque</Text>
-              <Text style={styles.choiceDesc}>1+ cheques · juros descontado na entrega</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={22} color={colors.textTertiary} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.choiceCard}
-            onPress={() => router.push("/emprestimos?new=1")}
-            testID="choose-emprestimo"
-          >
-            <View style={styles.choiceIcon}>
-              <Ionicons name="cash" size={28} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.choiceTitle}>Empréstimo</Text>
-              <Text style={styles.choiceDesc}>Capital · prazo · juros sobre principal</Text>
+              <Text style={styles.choiceTitle}>Nova operação</Text>
+              <Text style={styles.choiceDesc}>Troca de cheque · juros descontado na entrega</Text>
             </View>
             <Ionicons name="chevron-forward" size={22} color={colors.textTertiary} />
           </TouchableOpacity>
