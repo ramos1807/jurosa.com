@@ -70,7 +70,7 @@ export default function Devedores() {
     partes.push("");
     partes.push(`Olá ${it.client_name}, segue lembrete do seu saldo em aberto:`);
     partes.push("");
-    partes.push(`Total em aberto: ${formatBRL(it.total)}`);
+    partes.push(`Total em aberto (com juros até hoje): ${formatBRL(it.total)}`);
     if (it.cheques_qtd) partes.push(`Cheques: ${it.cheques_qtd}`);
     if (it.emp_qtd) partes.push(`Empréstimos: ${it.emp_qtd}`);
     partes.push("");
@@ -101,7 +101,7 @@ export default function Devedores() {
 
       <View style={styles.summary}>
         <View>
-          <Text style={styles.summaryLabel}>Total a receber (em aberto)</Text>
+          <Text style={styles.summaryLabel}>Total a receber hoje (com juros)</Text>
           <Text style={styles.summaryValue} testID="devedores-total">
             {loading ? "—" : formatBRL(data?.total_devedores ?? 0)}
           </Text>
@@ -157,7 +157,7 @@ export default function Devedores() {
                   </Text>
                 </View>
                 <View style={styles.totalBox}>
-                  <Text style={styles.totalLabel}>Total</Text>
+                  <Text style={styles.totalLabel}>Total c/ juros</Text>
                   <Text style={styles.totalValue}>{formatBRL(item.total)}</Text>
                 </View>
               </View>

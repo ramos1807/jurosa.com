@@ -139,7 +139,10 @@ export default function DividasPagas() {
                   <Ionicons name={item.type === "cheque" ? "document-text-outline" : "cash-outline"} size={12} color={colors.primary} />
                   <Text style={s.badgeText}>{item.type === "cheque" ? "CHEQUE" : "EMPRÉSTIMO"}</Text>
                 </View>
-                <Text style={s.data}>{isoToBrDate(item.data)}</Text>
+                <View style={s.dataWrap}>
+                  <Text style={s.data}>{isoToBrDate(item.data)}</Text>
+                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                </View>
               </View>
               <Text style={s.client}>{item.client_name}</Text>
               <Text style={s.label2}>{item.label}{item.antecipado ? " · antecipado" : ""}</Text>
@@ -156,9 +159,6 @@ export default function DividasPagas() {
                   <Text style={s.miniLabel}>Dias</Text>
                   <Text style={s.miniValue}>{item.dias_usados ?? 0}d</Text>
                 </View>
-              </View>
-              <View style={s.chevRow}>
-                <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
               </View>
             </TouchableOpacity>
           )}
@@ -308,7 +308,7 @@ const s = StyleSheet.create({
   label: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
   value: { color: colors.primary, fontFamily: "monospace", fontSize: 22, fontWeight: "700", marginTop: 4 },
   hint: { color: colors.textTertiary, fontSize: 11, marginTop: 4 },
-  card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: space.md, position: "relative" },
+  card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: space.md },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 },
   badge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(16,185,129,0.12)", borderColor: "rgba(16,185,129,0.25)", borderWidth: 1, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
   badgeText: { color: colors.primary, fontSize: 9, fontWeight: "700", letterSpacing: 0.5 },
@@ -318,7 +318,7 @@ const s = StyleSheet.create({
   valRow: { flexDirection: "row", marginTop: 10, gap: space.md },
   miniLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
   miniValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 12, fontWeight: "700", marginTop: 2 },
-  chevRow: { position: "absolute", right: 10, top: 10 },
+  dataWrap: { flexDirection: "row", alignItems: "center", gap: 4 },
   empty: { alignItems: "center", marginTop: 80, gap: 8 },
   emptyText: { color: colors.textSecondary, fontSize: 14, fontWeight: "600", marginTop: 8 },
 

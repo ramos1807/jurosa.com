@@ -1,0 +1,28 @@
+{
+  "summary": "Iteration 29: frontend-only test at localhost:3000, 390x844, browser date 2026-11-25. Cleared localStorage and seeded from /app/tests/hist_seed.js. No PIN, no pageerrors. ALL REQUESTED CHECKS PASS. (1) Dívidas Pagas: the chevron is inline (position relative) to the right of the date. Date box x 286-341, chevron x 345-361, so there is a 4px gap with no overlap, and the chevron sits inside the card (right edge 374). This holds for both TEST_eQ and 224. Tapping a card opens the detail modal with btn-reverter. (2) Histórico total-hoje shows R$ 6.925,00, matching the sum of the six VALOR HOJE cards (eA 1.050, eB 2.400, eC 1.060, 111 1.025, 222 500, 333 890). It is shown in a box under Total em aberto (6.300) / Vencido (3.800). (3) Devedores (reached from dash-devedores-card): devedores-total shows 6.925,00, equal to total-hoje. The Painel card also shows 6.925. TEST_Cli: Total c/ juros 5.400, Cheques 1 / 890, Empréstimo 3 / 4.510 (1.050+2.400+1.060). TEST_Outro: 1.525, Cheques 2 / 1.525 (1.025+500), Empréstimo 0. (4) WhatsApp for TEST_Cli captured https://wa.me/5511999998888?text=... with the line 'Total em aberto (com juros até hoje): R$ 5.400,00', Cheques: 1, Empréstimos: 3. TEST_Outro has no phone, so no URL opened (expected). (5) Regression: searching 'outro' gives 111 and 222, and total-hoje stays 6.925 (it is not filtered). Tapping the divida-TEST_eB card goes to /emprestimo/TEST_eB. Tapping devedor-TEST_c2 goes to /historico?q=TEST_Outro, with the search prefilled and the list filtered to 111 and 222.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Relatório (dash-relatorio-card)", "issue": "Not part of this request, found in code review. app/relatorio.tsx:27-31 still fetches ${BASE}/api/dashboard, /api/dividas, /api/devedores and /api/dividas-pagas, but the app is offline with no backend. Its 'Total devido' therefore won't use the new localdb.devedores (with juros) and may fail. It should use api.dashboard()/api.dividas()/api.devedores()/api.dividasPagas() like the other screens.", "affected_testIDs": ["dash-relatorio-card"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/hist_seed.js"],
+  "action_items": [
+    "Low priority: switch app/relatorio.tsx from fetch(`${BASE}/api/...`) to the localdb-backed api.* calls, so the Relatório 'Total devido' matches Devedores and Histórico total-hoje (6.925 with the seed)."
+  ],
+  "critical_code_review_comments": [
+    "localdb.devedores reuses dividas() valor_hoje. This is consistent: there is a single source for Histórico and Devedores, and the Painel card total follows it automatically.",
+    "Devedores cobrarWhatsapp 'Sem telefone' uses Alert.alert, which does nothing on react-native-web. On the web preview, tapping WhatsApp for a client without a phone gives no feedback. Native is fine.",
+    "Not related to this change: on Dívidas Pagas the seed loan TEST_eQ shows 'Dias 0d'. The seed has no dias_usados, so this is likely just the seed."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "Browser localStorage only (hist_seed.js clears it and seeds TEST_ data). Nothing persisted server-side.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "To seed, run page.evaluate(open('/app/tests/hist_seed.js').read()). Expected values with the seed: total-hoje = devedores-total = 6.925. TEST_c1 total 5.400 (cheques 890, emp 4.510). TEST_c2 total 1.525 (cheques 1.525). To capture WhatsApp URLs on web, override window.open after each page.goto. Dívidas Pagas card testID is paga-<id>. The date and chevron are children of the same row wrapper.",
+  "rca_of_issue": ""
+}

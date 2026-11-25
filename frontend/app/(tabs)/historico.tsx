@@ -44,6 +44,7 @@ export default function Historico() {
     total_aberto: number;
     total_vencido: number;
     total_juros_hoje?: number;
+    total_hoje?: number;
     qtd: number;
     items: DividaItem[];
   } | null>(null);
@@ -105,6 +106,12 @@ export default function Historico() {
             {formatBRL(data?.total_vencido ?? 0)}
           </Text>
         </View>
+      </View>
+      <View style={styles.hojeBox}>
+        <Text style={styles.summaryLabel}>A receber hoje · com juros e atraso</Text>
+        <Text style={[styles.summaryValue, { color: colors.primary }]} testID="total-hoje">
+          {formatBRL(data?.total_hoje ?? 0)}
+        </Text>
       </View>
 
       {/* Barra de busca */}
@@ -252,6 +259,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   summaryDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: space.md, height: 30 },
+  hojeBox: {
+    marginHorizontal: space.lg,
+    marginBottom: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    backgroundColor: colors.surface,
+    borderColor: colors.primary,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+  },
   summaryLabel: { color: colors.textTertiary, fontSize: 10, letterSpacing: 1, textTransform: "uppercase" },
   summaryValue: { color: colors.textPrimary, fontFamily: "monospace", fontSize: 16, fontWeight: "700", marginTop: 4 },
   searchBar: {

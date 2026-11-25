@@ -1255,6 +1255,7 @@ export const localdb = {
     return {
       total_aberto: round2(total_aberto),
       total_vencido: round2(total_vencido),
+      total_hoje: round2(items.reduce((a, it) => a + (it.valor_hoje || 0), 0)),
       qtd: items.length,
       items,
     };
@@ -1461,17 +1462,14 @@ export const localdb = {
   },
 
   devedores: async () => {
-    const [ops, clients, emprestimos] = await Promise.all([
-      getList<Operacao>(K_OPERATIONS),
-      getList<Client>(K_CLIENTS),
-      getList<Emprestimo>(K_EMPRESTIMOS),
-    ]);
-    const clientById = new Map(clients.map((c) => [c.id, c]));
+    // Valores de HOJE (capital + juros + juros de atraso), igual ao Histórico
+    const { items: dividas } = await localdb.dividas();
     const map = new Map<
       string,
       {
         client_id: string | null;
         client_name: string;
+        telefone: string;
         cheques_qtd: number;
         cheques_valor: number;
         emp_qtd: number;
@@ -1479,51 +1477,28 @@ export const localdb = {
         total: number;
       }
     >();
-    for (const op of ops) {
-      for (const ch of op.cheques) {
-        if (ch.recebido) continue;
-        const cid = op.client_id || "__anon__";
-        const cname =
-          op.client_name ||
-          (op.client_id ? clientById.get(op.client_id)?.nome : null) ||
-          "Sem cliente";
-        const row =
-          map.get(cid) ||
-          {
-            client_id: op.client_id || null,
-            client_name: cname,
-            cheques_qtd: 0,
-            cheques_valor: 0,
-            emp_qtd: 0,
-            emp_valor: 0,
-            total: 0,
-          };
-        row.cheques_qtd += 1;
-        row.cheques_valor = round2(row.cheques_valor + ch.valor);
-        row.total = round2(row.cheques_valor + row.emp_valor);
-        map.set(cid, row);
-      }
-    }
-    for (const e of emprestimos) {
-      if (e.status !== "aberto") continue;
-      const cid = e.client_id || "__anon__";
-      const cname =
-        e.client_name ||
-        (e.client_id ? clientById.get(e.client_id)?.nome : null) ||
-        "Sem cliente";
+    for (const d of dividas) {
+      const cid = d.client_id || "__anon__";
       const row =
         map.get(cid) ||
         {
-          client_id: e.client_id || null,
-          client_name: cname,
+          client_id: d.client_id || null,
+          client_name: d.client_name,
+          telefone: d.telefone || "",
           cheques_qtd: 0,
           cheques_valor: 0,
           emp_qtd: 0,
           emp_valor: 0,
           total: 0,
         };
-      row.emp_qtd += 1;
-      row.emp_valor = round2(row.emp_valor + e.valor_principal);
+      const v = d.valor_hoje ?? d.valor ?? 0;
+      if (d.type === "cheque") {
+        row.cheques_qtd += 1;
+        row.cheques_valor = round2(row.cheques_valor + v);
+      } else {
+        row.emp_qtd += 1;
+        row.emp_valor = round2(row.emp_valor + v);
+      }
       row.total = round2(row.cheques_valor + row.emp_valor);
       map.set(cid, row);
     }
