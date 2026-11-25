@@ -1185,8 +1185,12 @@ export const localdb = {
         const dias_para_vencer = Math.round((vd - td) / 86400000);
         const vencido = dias_para_vencer < 0;
         const client = op.client_id ? clientById.get(op.client_id) : undefined;
+        const moraCh = moraSobre(ch.valor || 0, op.taxa, op.periodo_taxa, op.tipo_juros, vencido ? -dias_para_vencer : 0);
+        const pendCh = ch.juros_pendente || 0;
         items.push({
           type: "cheque",
+          juros_hoje: round2((ch.juros || 0) + pendCh + moraCh),
+          valor_hoje: round2((ch.valor || 0) + pendCh + moraCh),
           id: ch.numero || `${op.id}-${idx}`,
           op_id: op.id,
           idx,
@@ -1215,8 +1219,17 @@ export const localdb = {
       const dias_para_vencer = Math.round((vd - td) / 86400000);
       const vencido = dias_para_vencer < 0;
       const client = e.client_id ? clientById.get(e.client_id) : undefined;
+      const moraE = moraSobre(e.valor_principal || 0, e.taxa, e.periodo_taxa, e.tipo_juros, vencido ? -dias_para_vencer : 0);
+      const rolPaga = (e.juros_pagamentos || []).reduce(
+        (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
+        0,
+      );
+      const jHoje =
+        Math.max(0, (e.juros_total || 0) - ((e.juros_pago || 0) - rolPaga)) + (e.juros_pendente || 0) + moraE;
       items.push({
         type: "emprestimo",
+        juros_hoje: round2(jHoje),
+        valor_hoje: round2((e.valor_principal || 0) + jHoje),
         id: e.id,
         emp_id: e.id,
         client_id: e.client_id || null,

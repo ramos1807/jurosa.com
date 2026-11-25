@@ -1,0 +1,28 @@
+{
+  "summary": "Iteration 28: frontend-only check of the new VALOR HOJE / JUROS HOJE row on the Histórico cards. Ran at localhost:3000, 390x844, browser date 2026-11-25. For each run I cleared localStorage and seeded it from /app/tests/hist_seed.js. No PIN, no pageerrors. ALL REQUESTED CHECKS PASS. (1) Overdue loan TEST_eB (2000 at 10% a.m., 30 days overdue): VALOR 2.000, JUROS 200, VALOR HOJE 2.400, JUROS HOJE 400. Both match the loan detail screen (Juros hoje 400, emp-total 2.400). (2) Loans that are not overdue: TEST_eA shows 1.050 / 50 and TEST_eC (juros_pago 50 with 30 of paid rolagem, juros_pendente 30) shows 1.060 / 60. Both match the detail screen exactly. (3) Cheques: overdue 111 (1000, juros 50, 5% a.m., 15 days overdue) shows VALOR HOJE 1.025 and JUROS HOJE 75. Overdue 333 (800, juros 40, juros_pendente 10, 2%/day, 5 days overdue) shows 890 / 130. Cheque 222, not overdue (500, juros 20), shows 500 / 20. Received cheque 224 and paid-off loan TEST_eQ are correctly left out. (4) Layout: on all 6 cards the VALOR HOJE column is at x 29-189 and JUROS HOJE at x 201-361, inside the card (16-374). They do not overlap, and each value fits on one line (height 18). Search works: 'outro' gives 111 and 222, 'TEST_Cli' gives eB, 333, eA and eC with the values kept, 'zzz' shows the empty state, and clearing shows all 6 again. Tapping a card opens /emprestimo/<id> or /operacao/<opId>. The Dívidas Pagas screen (dash-pagas-card) lists TEST_eQ and 224, total 1.000.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "dividas-pagas (existing issue, not part of this change)", "issues": ["The chevron-forward icon at the top-right of each paga-<id> card sits on top of the date text (e.g. '23/11/2026'), so the date is partly hidden at 390px."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/hist_seed.js"],
+  "action_items": [
+    "Optional (existing issue): on dividas-pagas cards, add right padding to the date or move the chevron so it does not cover the date."
+  ],
+  "critical_code_review_comments": [
+    "historico.tsx: the DividaItem type had no valor_hoje field, so tsc failed with TS2339. The tester added 'valor_hoje?: number' (type only).",
+    "localdb.dividas() loan juros_hoje uses max(0, juros_total - (juros_pago - rolPaga)). The detail screen clamps (juros_pago - rolPaga) at 0 first. The results differ only if juros_pago < paid rolagem, which is inconsistent data. Low risk.",
+    "Existing issue: cheque item id = ch.numero || opId-idx. Two open cheques with the same number in different operations would get the same FlatList key and the same testIDs."
+  ],
+  "updated_files": ["/app/frontend/app/(tabs)/historico.tsx (added valor_hoje?: number to the DividaItem type)"],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "Browser localStorage only, cleared and seeded on each run with /app/tests/hist_seed.js: clients TEST_c1 'TEST_Cli' and TEST_c2 'TEST_Outro'; loans TEST_eA, TEST_eB, TEST_eC and quitado TEST_eQ; ops TEST_o1 (cheque 111 overdue), TEST_o2 (cheque 222 open, 224 received) and TEST_o3 (cheque 333, daily rate, juros_pendente 10); movimento TEST_m1. No server data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "To seed: page.evaluate(open('/app/tests/hist_seed.js').read()), then goto /historico. Card testIDs: divida-<id>, valor-hoje-<id>, juros-hoje-<id>. For loans <id> is the loan id; for cheques it is ch.numero. The Histórico screen stays mounted under the loan detail, so get_by_text('Juros hoje').first picks up the Histórico card label. Scope the lookup to the emp-total hero card and use textContent, because innerText is uppercased by textTransform.",
+  "rca_of_issue": ""
+}

@@ -27,6 +27,7 @@ type DividaItem = {
   juros: number;
   juros_atraso?: number;
   juros_hoje?: number;
+  valor_hoje?: number;
   valor_com_juros?: number;
   dias_atraso?: number;
   vencimento: string;
@@ -200,15 +201,31 @@ export default function Historico() {
                 <View style={styles.row}>
                   <View style={styles.col}>
                     <Text style={styles.colLabel}>Valor</Text>
-                    <Text style={styles.colValue}>{formatBRL(item.valor_com_juros ?? item.valor)}</Text>
+                    <Text style={styles.colValue}>{formatBRL(item.valor)}</Text>
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.colLabel}>Juros</Text>
                     <Text style={[styles.colValue, { color: colors.primary }]}>
-                      {formatBRL(item.juros_hoje ?? item.juros)}
+                      {formatBRL(item.juros)}
                     </Text>
                   </View>
                 </View>
+                {item.valor_hoje != null && (
+                  <View style={styles.row}>
+                    <View style={styles.col}>
+                      <Text style={styles.colLabel}>Valor hoje</Text>
+                      <Text style={styles.colValue} testID={`valor-hoje-${item.id}`}>
+                        {formatBRL(item.valor_hoje)}
+                      </Text>
+                    </View>
+                    <View style={styles.col}>
+                      <Text style={styles.colLabel}>Juros hoje</Text>
+                      <Text style={[styles.colValue, { color: colors.primary }]} testID={`juros-hoje-${item.id}`}>
+                        {formatBRL(item.juros_hoje)}
+                      </Text>
+                    </View>
+                  </View>
+                )}
               </TouchableOpacity>
             );
           }}
