@@ -1,0 +1,25 @@
+{
+  "summary": "Iteration 27: frontend-only check of the new loan WhatsApp reminder text, at localhost:3000, 390x844, browser date 2026-11-25. Cleared localStorage and seeded client TEST_c1 'TEST_Cli' (tel (11) 99999-8888) plus 3 open loans. Overrode window.open with an init script to capture the wa.me URL and decode its text. ALL REQUESTED CHECKS PASS, with no pageerrors. In every case the URL is https://wa.me/5511999998888?text=..., there is no '*GR*' line, line 1 is 'Olá TEST_Cli, segue lembrete do seu empréstimo:', then a blank line, 'Vencimento: dd/mm/aaaa', 'JUROS R$ X', 'Valor A PAGAR: R$ ...', a blank line, '—' and the verse. (A) Not overdue (1000, 5% a.m., venc 15/12/2026): on screen Juros hoje R$ 50,00 and Valor a receber R$ 1.050,00; the message says JUROS R$ 50,00 and Valor A PAGAR R$ 1.050,00. (B) Overdue by 30 days (2000, 10% a.m., venc 26/10/2026): on screen Juros hoje R$ 400,00 (200 contracted + 200 mora; banner reads '30 dia(s) de mora pendente · R$ 200,00'); the message says JUROS R$ 400,00 and Valor A PAGAR R$ 2.400,00. (C) Extra case with a partial juros payment of 20, a paid rolagem of 30 and juros_pendente 30: on screen Juros hoje R$ 60,00; the message says JUROS R$ 60,00 and Valor A PAGAR R$ 1.060,00. All three match the screen.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/it27_TEST_eA.png", ".screenshots/it27_TEST_eB.png", ".screenshots/it27_TEST_eC.png"],
+  "action_items": [
+    "LOW (optional): For a loan with status 'quitado', totalComJuros.juros_hoje falls back to juros_total, so a WhatsApp reminder would still show JUROS and Valor A PAGAR (principal + juros_total) for a loan that is already paid. Consider hiding the WhatsApp button or changing the text when the loan is quitado.",
+    "LOW (optional): If client_name is empty the first line reads 'Olá , segue lembrete...'. Drop the comma or space when there is no name."
+  ],
+  "critical_code_review_comments": [
+    "buildCobrancaWhatsApp recomputes principal + jurosHoje itself. It gives the same result as totalComJuros.valor_com_juros, so passing valor_com_juros directly would avoid a second calculation that could drift.",
+    "formatBRL outputs a non-breaking space ('R$\\u00a050,00'). It encodes as %C2%A0 and displays fine in WhatsApp. This is noted only for anyone who string-matches the text."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% (2/2 requested checks + 1 extra case)"},
+  "seed_data_creation": "Browser localStorage only. jurosa.clients.v1: TEST_c1. jurosa.emprestimos.v1: TEST_eA (1000/5% mensal simples, venc today+20, juros_total 50), TEST_eB (2000/10% mensal simples, venc today-30, juros_total 200), TEST_eC (like eA with juros_pago 50 [juros 20 + paid rolagem 30], juros_pendente 30). No server data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "To capture the WhatsApp URL on web, use page.add_init_script to override window.open (Linking.openURL on web calls window.open), click [data-testid=btn-whatsapp-emp], then read window.__opened. The Juros hoje value is shown in the hero card (no testID); emp-total holds Valor a receber. Browser date was 2026-11-25."
+}

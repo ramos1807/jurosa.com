@@ -94,31 +94,16 @@ export default function EmprestimoDetalhe() {
       .filter(Boolean)
       .join("\n");
 
-  // Mensagem simplificada de COBRANÇA via WhatsApp:
-  // — Vencimento + Juros de 30 dias + Valor A Pagar (principal + juros 30d)
-  // — Mesmo se o empréstimo estiver vencido, mostra o juros de 30 dias (não de mora)
+  // Mensagem de COBRANÇA via WhatsApp:
+  // — Vencimento + Juros na data de hoje (inclui atraso) + Valor A Pagar (capital + juros)
   // — Termina com versículo
-  const _juros30dias = (e: Emprestimo): number => {
-    const P = e.valor_principal || 0;
-    const tx = (e.taxa || 0) / 100;
-    // t = quantidade de períodos em 30 dias
-    const t = e.periodo_taxa === "mensal" ? 1 : 30;
-    if (e.tipo_juros === "composto") {
-      return Math.round(P * (Math.pow(1 + tx, t) - 1) * 100) / 100;
-    }
-    return Math.round(P * tx * t * 100) / 100;
-  };
-
-  const buildCobrancaWhatsApp = (e: Emprestimo): string => {
-    const juros30 = _juros30dias(e);
-    const valorPagar = (e.valor_principal || 0) + juros30;
+  const buildCobrancaWhatsApp = (e: Emprestimo, jurosHoje: number): string => {
+    const valorPagar = Math.round(((e.valor_principal || 0) + jurosHoje) * 100) / 100;
     const lines: string[] = [];
-    lines.push("*GR*");
-    lines.push("");
     lines.push(`Olá ${e.client_name || ""}, segue lembrete do seu empréstimo:`);
     lines.push("");
     lines.push(`Vencimento: ${isoToBrDate(e.data_vencimento)}`);
-    lines.push(`JUROS ${formatBRL(juros30)}`);
+    lines.push(`JUROS ${formatBRL(jurosHoje)}`);
     lines.push(`Valor A PAGAR: ${formatBRL(valorPagar)}`);
     lines.push("");
     lines.push("—");
@@ -205,7 +190,7 @@ export default function EmprestimoDetalhe() {
 
   const onShareWhatsApp = async () => {
     if (!emp) return;
-    const text = buildCobrancaWhatsApp(emp);
+    const text = buildCobrancaWhatsApp(emp, totalComJuros.juros_hoje);
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
     const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
     const msg = encodeURIComponent(text);
