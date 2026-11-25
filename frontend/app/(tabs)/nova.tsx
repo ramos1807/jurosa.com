@@ -20,6 +20,7 @@ import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 
+import ChequesAbertos from "@/src/components/ChequesAbertos";
 import { api, Cheque, Client } from "@/src/lib/api";
 import {
   brDateToISO,
@@ -110,7 +111,7 @@ export default function NovaOperacao() {
   if (tipo === "escolher") {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.chooserBox}>
+        <ScrollView contentContainerStyle={[styles.chooserBox, { paddingBottom: 120 }]}>
           <Text style={styles.chooserTitle}>Cheques</Text>
           <Text style={styles.chooserSubtitle}>Continue um rascunho ou comece uma nova operação</Text>
           <TouchableOpacity
@@ -174,7 +175,8 @@ export default function NovaOperacao() {
               </TouchableOpacity>
             </View>
           )}
-        </View>
+          <ChequesAbertos />
+        </ScrollView>
       </SafeAreaView>
     );
   }

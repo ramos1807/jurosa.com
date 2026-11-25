@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 30: frontend-only test at localhost:3000, 390x844, browser date 2026-11-25. Cleared localStorage and seeded from /app/tests/hist_seed.js. No PIN, no pageerrors, and no /api requests from Relatório. ALL REQUESTED CHECKS PASS. (1) Relatório opened from dash-relatorio-card loads with no errors. Total devido (com juros hoje) is R$ 6.925,00 and A receber hoje (juros e atraso) is R$ 6.925,00, matching Histórico total-hoje (6.925) and Devedores. Other rows: Devedores 2, Dívidas em aberto 6, Total vencido 3.800, Pagas 2 / 1.000, Juros recebidos (total) 100 (consolidado), Juros a receber 430. (2) The WhatsApp URL captured via window.open was https://wa.me/?text=... and it contains '💰 *A receber hoje (com juros e atraso):* R$ 6.925,00' and 'Devedores: 2 cliente(s) - R$ 6.925,00'. (3) The Cheques tab (/nova) shows 'CHEQUES EM ABERTO · 3' with cheques-abertos-total R$ 2.415,00. The cards are TEST_o1-0 (111, VENCIDO 15d, valor hoje 1.025, juros 75), TEST_o3-0 (333, VENCIDO 5d, 890/130) and TEST_o2-0 (222, 10d, 500/20). These values are identical to Histórico valor-hoje-/juros-hoje-. The received cheque 224 is not listed. The HOJE badge is verified with a cheque that falls due today. The list scrolls with 9 cheques and the last card clears the tab bar. (4) Tapping a card opens /operacao/<op_id>. Nova operação (choose-cheque) opens the form and the list is hidden. Save draft, then back-to-chooser, shows draft-card 'TEST_Draft · 1 cheque · Total R$ 1.000,00' above the list. Tapping draft-card restores the form. (5) After marking cheque 111 as received and pressing btn-back, the list drops to 2 / R$ 1.390. After marking 333 as received while on Painel and switching back to the Cheques tab, it drops to 1 / R$ 500. The received flag was set directly in localStorage, which is equivalent to localdb.receberCheque, because the UI 'Marcar como Recebido' button (toggle-cheque-0) is still a no-op on web: Alert.alert with buttons, a known issue from iteration_24. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Draft discard button", "issue": "draft-discard touch target is 38x40, below the 44pt minimum. Use padding 9 or add hitSlop. Ref: app/(tabs)/nova.tsx:1169", "testID": "draft-discard", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Web preview: Marcar como Recebido", "issue": "This is still a no-op on react-native-web: Alert.alert with buttons never renders. Native works. The issue predates this iteration (iteration_24). Ref: app/operacao/[id].tsx:353", "affected_testIDs": ["toggle-cheque-0"]}
+    ],
+    "design_issues": [
+      {"screen": "Cheques tab / ChequesAbertos", "issues": ["For cheques, JUROS HOJE = original discount juros + pendente + mora. For example 111 shows 75 while VALOR HOJE is only 25 above face value. This matches Histórico, as requested, but it may confuse users because the discount was already taken at delivery. Consider labeling it 'Juros total' or showing only mora + pendente."]},
+      {"screen": "Relatório", "issues": ["'Total devido (com juros hoje)' and 'A receber hoje (juros e atraso)' always show the same value, which is redundant. 'Total vencido' (3.800) is still the face value, without juros and mora, while the rows around it include juros."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/hist_seed.js", ".screenshots/rel_top.png", ".screenshots/rel_bottom.png", ".screenshots/cheques_tab.png", ".screenshots/draft_chooser.png", ".screenshots/after_receive.png", ".screenshots/many_scroll.png"],
+  "action_items": [
+    "Optional: give draft-discard a touch target of at least 44pt (nova.tsx:1169).",
+    "Optional: replace the Alert.alert with buttons in toggleCheque with a Modal, so 'Marcar como Recebido' works on web (operacao/[id].tsx:353).",
+    "Optional: ChequesAbertos swallows errors and shows 'Nenhum cheque em aberto' on failure, and renders null while loading. Add loading and error states.",
+    "Optional: Relatório load() has no catch. A localdb exception becomes an unhandled rejection and the screen silently shows zeros."
+  ],
+  "critical_code_review_comments": [
+    "app/(tabs)/nova.tsx is about 1409 lines (more than 700). Split ChequeForm and the chooser into separate modules.",
+    "nova.tsx imports KeyboardAvoidingView but does not use it.",
+    "ChequesAbertos.tsx: .catch(() => setItems([])) hides failures as an empty list."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested checks (receive step verified via storage because the web Alert is a no-op)"},
+  "seed_data_creation": "Browser localStorage only (hist_seed.js plus an extra TEST_o9 op in one run). Nothing persisted server-side.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Seed with page.evaluate(open('/app/tests/hist_seed.js').read()). Expected: Relatório Total devido = A receber hoje = 6.925. Cheques tab total 2.415 with cards cheque-aberto-TEST_o1-0 / TEST_o3-0 / TEST_o2-0. Tabs are reachable via get_by_role('tab', name='Cheques'). To simulate receiving a cheque on web, set operations[...].cheques[idx].recebido=true in localStorage key 'jurosa.operations.v1', then go back or switch tabs. Draft key is 'nova_cheque_draft_v1'.",
+  "rca_of_issue": ""
+}

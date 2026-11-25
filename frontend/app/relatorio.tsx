@@ -4,14 +4,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { formatBRL } from "@/src/lib/format";
-import { getAuthToken } from "@/src/lib/api";
+import { localdb } from "@/src/lib/localdb";
 import { colors, radius, space } from "@/src/lib/theme";
-
-const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
-const authH = (): Record<string, string> => {
-  const t = getAuthToken();
-  return t ? { Authorization: `Bearer ${t}` } : {};
-};
 
 export default function Relatorio() {
   const router = useRouter();
@@ -23,12 +17,12 @@ export default function Relatorio() {
 
   const load = useCallback(async () => {
     try {
-      const h = { headers: authH() };
+      // Dados locais (offline) — mesmos totais com juros do Histórico/Devedores
       const [s, di, dv, pg] = await Promise.all([
-        fetch(`${BASE}/api/dashboard`, h).then((r) => r.json()),
-        fetch(`${BASE}/api/dividas`, h).then((r) => r.json()),
-        fetch(`${BASE}/api/devedores`, h).then((r) => r.json()),
-        fetch(`${BASE}/api/dividas-pagas`, h).then((r) => r.json()),
+        localdb.dashboard(),
+        localdb.dividas(),
+        localdb.devedores(),
+        localdb.dividasPagas(),
       ]);
       setStats(s); setDividas(di); setDevedores(dv); setPagas(pg);
     } finally { setLoading(false); }
@@ -48,7 +42,8 @@ export default function Relatorio() {
       `🏦 *Saldo a receber:* ${formatBRL(stats.saldo_a_receber)}`,
       ``,
       `💵 *Juros do mês:* ${formatBRL(stats.mes_juros)}`,
-      `💵 *Juros recebidos (total):* ${formatBRL(stats.juros_total)}`,
+      `💵 *Juros recebidos (total):* ${formatBRL(stats.juros_recebido_consolidado ?? 0)}`,
+      `💰 *A receber hoje (com juros e atraso):* ${formatBRL(dividas?.total_hoje ?? 0)}`,
       `🧾 *Despesas:* ${formatBRL(stats.despesas_total + (stats.mov_despesa || 0))}`,
       ``,
       `⚠️ *Devedores:* ${devedores?.qtd_clientes ?? 0} cliente(s) - ${formatBRL(devedores?.total_devedores ?? 0)}`,
@@ -108,7 +103,8 @@ export default function Relatorio() {
           <View style={s.card}>
             <Text style={s.eyebrow}>SITUAÇÃO DAS DÍVIDAS</Text>
             <Row label="Devedores" value={`${devedores?.qtd_clientes ?? 0} cliente(s)`} />
-            <Row label="Total devido" value={formatBRL(devedores?.total_devedores ?? 0)} warning />
+            <Row label="Total devido (com juros hoje)" value={formatBRL(devedores?.total_devedores ?? 0)} warning />
+            <Row label="A receber hoje (juros e atraso)" value={formatBRL(dividas?.total_hoje ?? 0)} accent />
             <Row label="Dívidas em aberto" value={`${dividas?.qtd ?? 0}`} />
             <Row label="Total vencido" value={formatBRL(dividas?.total_vencido ?? 0)} danger />
             <Row label="Dívidas pagas (histórico)" value={`${pagas?.qtd ?? 0} - ${formatBRL(pagas?.total ?? 0)}`} accent />
