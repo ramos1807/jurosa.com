@@ -2059,6 +2059,7 @@ export const localdb = {
       despesas,
       notas,
       movimentos,
+      pix: JSON.parse((await AsyncStorage.getItem("jurosa.pix.v1")) || "null"),
       exported_at: nowISO(),
       version: 2,
     };
@@ -2071,6 +2072,7 @@ export const localdb = {
     despesas?: Despesa[];
     notas?: Nota[];
     movimentos?: Movimento[];
+    pix?: { chave: string; empresa: string } | null;
   }): Promise<{
     clients: number;
     operations: number;
@@ -2151,6 +2153,9 @@ export const localdb = {
       }
       await setList(keyMap[name], clean);
       counts[name] = clean.length;
+    }
+    if (payload.pix && typeof payload.pix.chave === "string") {
+      await AsyncStorage.setItem("jurosa.pix.v1", JSON.stringify(payload.pix));
     }
     return counts as any;
   },

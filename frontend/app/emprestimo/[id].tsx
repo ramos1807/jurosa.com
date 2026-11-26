@@ -33,6 +33,7 @@ import {
   parseBRL,
 } from "@/src/lib/format";
 import { shiftVencimento } from "@/src/lib/localdb";
+import { buildAtrasoMsg, estaVencido, jurosDoMes, PixConfig, pixStore } from "@/src/lib/cobranca";
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
@@ -97,42 +98,15 @@ export default function EmprestimoDetalhe() {
   // Mensagem de COBRANÇA via WhatsApp:
   // — Vencimento + Juros na data de hoje (inclui atraso) + Valor A Pagar (capital + juros)
   // — Termina com versículo
-  // Mensagem de ATRASO: um item por mês vencido (a cada mês além de 30 dias, acrescenta outra data)
-  const buildAtrasoWhatsApp = (e: Emprestimo): string | null => {
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-    const toDate = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
-    const diasDesde = (iso: string) => Math.round((hoje.getTime() - toDate(iso).getTime()) / 86400000);
-    if (!e.data_vencimento || diasDesde(e.data_vencimento) <= 0) return null;
-    const P = e.valor_principal || 0;
-    const tx = (e.taxa || 0) / 100;
-    const jurosMes = Math.round(P * tx * (e.periodo_taxa === "mensal" ? 1 : 30) * 100) / 100;
-    const datas: string[] = [];
-    let d = e.data_vencimento.slice(0, 10);
-    while (diasDesde(d) > 0 && datas.length < 24) {
-      datas.push(d);
-      d = shiftVencimento(d, 30);
+  // Vencido → mensagem de JUROS EM ATRASO (com PIX das Configurações); em dia → lembrete simples
+  const buildCobrancaWhatsApp = (e: Emprestimo, jurosHoje: number, pix: PixConfig): string => {
+    if (estaVencido(e.data_vencimento)) {
+      return buildAtrasoMsg(
+        e.client_name || "",
+        [{ vencimento: e.data_vencimento, jurosMes: jurosDoMes(e.valor_principal, e.taxa, e.periodo_taxa) }],
+        pix,
+      );
     }
-    const total = Math.round(jurosMes * datas.length * 100) / 100;
-    const L: string[] = [];
-    L.push(`⚠️ *Atenção ${e.client_name || ""}*`);
-    L.push("━━━━━━━━━━━━━━━━");
-    L.push("🚨 *JUROS EM ATRASO*");
-    L.push(`💵 *Juros do mês:* ${formatBRL(jurosMes)}`);
-    L.push(`📅 *Vencimento:* ${isoToBrDate(e.data_vencimento)}`);
-    L.push(`⏰ *Dias em Atraso:* ${diasDesde(e.data_vencimento)}`);
-    L.push("📊 *JUROS EM ABERTO:*");
-    for (const dt of datas) L.push(`❌ ${isoToBrDate(dt)} - Em Atraso (${diasDesde(dt)}d)`);
-    L.push(`💵 *Total:* ${formatBRL(total)}`);
-    L.push("━━━━━━━━━━━━━━━━");
-    L.push("💰 Pagamento: *CHAVE PIX CNPJ:* *42.226.796/0001-45*");
-    L.push("A J F RAMOS LTDA-EQUIPECELL");
-    return L.join("\n");
-  };
-
-  const buildCobrancaWhatsApp = (e: Emprestimo, jurosHoje: number): string => {
-    const atraso = buildAtrasoWhatsApp(e);
-    if (atraso) return atraso;
     const valorPagar = Math.round(((e.valor_principal || 0) + jurosHoje) * 100) / 100;
     const lines: string[] = [];
     lines.push(`Olá ${e.client_name || ""}, segue lembrete do seu empréstimo:`);
@@ -225,7 +199,7 @@ export default function EmprestimoDetalhe() {
 
   const onShareWhatsApp = async () => {
     if (!emp) return;
-    const text = buildCobrancaWhatsApp(emp, totalComJuros.juros_hoje);
+    const text = buildCobrancaWhatsApp(emp, totalComJuros.juros_hoje, await pixStore.get());
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
     const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
     const msg = encodeURIComponent(text);

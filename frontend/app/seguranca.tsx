@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Switch, ScrollView } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, Switch } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import PixCard from "@/src/components/PixCard";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -106,7 +108,7 @@ export default function SegurancaScreen() {
         >
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={s.title}>Segurança</Text>
+        <Text style={s.title}>Segurança e PIX</Text>
         <View style={{ width: 44 }} />
       </View>
 
@@ -119,7 +121,11 @@ export default function SegurancaScreen() {
           <PinPad value={value} onChange={onChange} error={!!error} />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+        <KeyboardAwareScrollView
+          contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 80 }}
+          bottomOffset={24}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={s.card}>
             <View style={s.row}>
               <Ionicons
@@ -178,7 +184,9 @@ export default function SegurancaScreen() {
           <Text style={s.warn}>
             ⚠️ Não existe recuperação do PIN. Se esquecer, só reinstalando o app e restaurando um backup. Faça backups com frequência (botão ☁️ no Painel).
           </Text>
-        </ScrollView>
+
+          <PixCard />
+        </KeyboardAwareScrollView>
       )}
     </SafeAreaView>
   );

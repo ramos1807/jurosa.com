@@ -1,0 +1,25 @@
+{
+  "summary": "Iteration 31: frontend-only test at localhost:3000, 390x844, browser date 2026-11-26. localStorage was cleared and seeded with /app/tests/pix_seed.js: client c1 Jairo; loans E11, E45 and EF (due in 10 days); operations O1 (1 overdue + 1 future cheque), O2 (2 overdue cheques) and O3 (1 future + 1 received overdue cheque). window.open was overridden to capture the wa.me URL. No PIN, no pageerrors. ALL REQUESTED CHECKS PASS. (1) Default PIX: the E11 message ends with 'CHAVE PIX CNPJ: 42.226.796/0001-45' and 'A J F RAMOS LTDA-EQUIPECELL'. The URL is wa.me/5511999998888. (2) E11 has 1 ❌ line (15/11/2026, 11d) and Total R$ 600,00. E45 has 2 ❌ lines (12/10, 45d and 12/11, 14d) and Total R$ 1.200,00. Juros do mês is R$ 600,00. EF (not overdue) gets the old 'segue lembrete do seu empréstimo' text. (3) /seguranca opens from btn-seguranca with the title 'Segurança e PIX'. PixCard is prefilled with the defaults. Saving an empty chave shows 'Informe a chave PIX' and nothing is stored. Saving email@teste.com / GR Teste shows the pix-msg success text and is stored in jurosa.pix.v1. The values persist after reload. The E11 and O1 messages then end with 'CHAVE PIX email@teste.com' and 'GR Teste'. If empresa is empty, the empresa line is left out. (4) O1: the atraso format has no 📄 title, Juros do mês R$ 50,00, Vencimento 17/10/2026, 40 days, 2 ❌ lines and Total R$ 100,00. The non-overdue cheque 112 is not listed. (5) O2: there are 📄 *Cheque Itau 211* (Total R$ 100) and 📄 *Cheque BB 222* (Total R$ 25) blocks, then 💰 *TOTAL GERAL:* R$ 125,00. (6) O3: the received overdue cheque is ignored, so the old 'segue lembrete dos seus cheques' text is shown. (7) The PixCard inputs and the Salvar button (48px tall, y=514) are fully visible at 390x844 inside the KeyboardAwareScrollView. Deprecated packages detected: none in the changed files. SafeAreaView issues detected: none (react-native-safe-area-context is used).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/pix_seed.js"],
+  "action_items": [
+    "Optional: add 'jurosa.pix.v1' to the backup export/import in src/lib/localdb.ts (~line 2133/2164), so the custom PIX key and empresa survive a reinstall or restore."
+  ],
+  "critical_code_review_comments": [
+    "The PIX config (jurosa.pix.v1) is not part of the backup keys list, so a restore falls back to the default CNPJ.",
+    "buildAtrasoMsg lists every month since data_vencimento and ignores partial juros_pago and juros_pendente. This is fine if paying juros always moves the due date forward, but a partly paid month is still billed in full.",
+    "PixCard is only rendered when no PIN step is active on /seguranca, which is fine. The PIX key itself is not validated beyond being non-empty, which is acceptable."
+  ],
+  "updated_files": ["/app/tests/pix_seed.js (new test seed)"],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "Browser localStorage only (cleared and seeded via /app/tests/pix_seed.js). No server data touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use /app/tests/pix_seed.js plus an add_init_script override of window.open to capture wa.me URLs. The loan WhatsApp button is btn-whatsapp-emp. The operation WhatsApp button is found with get_by_text('WhatsApp', exact=True). The PIX inputs are pix-chave, pix-empresa, pix-salvar and pix-msg on /seguranca."
+}
