@@ -1,0 +1,26 @@
+{
+  "summary": "Iteration 32: frontend-only test of the CobrarModal ('O que cobrar?') feature at localhost:3000, 390x844, browser date 2026-11-26. localStorage was seeded with /app/tests/pix_seed.js and window.open was overridden to capture the wa.me URL, then the text was decoded. No PIN, no pageerrors. ALL REQUESTED CHECKS PASS. (1) E45 'Só os juros': same message as iteration_31 (2 ❌ lines, 💵 *Total:* R$ 1.200,00), no Capital line. (2) E45 'Juros + capital': adds 🏦 *Capital:* R$ 6.000,00 and ✅ *Total a pagar (juros + capital):* R$ 7.200,00 after the Total line, then the PIX footer. (3) EF (not overdue): 'Só os juros' gives 'JUROS R$ 600,00' and 'Valor A PAGAR (só juros): R$ 600,00'. 'Juros + capital' adds 'CAPITAL R$ 6.000,00' and 'Valor A PAGAR (juros + capital): R$ 6.600,00'. (4) O1 'Juros + capital': Total R$ 100,00, Capital R$ 1.000,00, Total a pagar R$ 1.100,00. The future cheque is not listed. 'Só os juros' is the same as iteration_31. (5) O2 'Juros + capital': Itau 211 has Capital R$ 1.000 and Total a pagar R$ 1.100. BB 222 has Capital R$ 500 and Total a pagar R$ 525. The footer is 💰 *TOTAL GERAL (juros + capital):* R$ 1.625,00. 'Só os juros' still gives TOTAL GERAL R$ 125,00. (6) O3 (no overdue unreceived cheques) with 'Juros + capital' keeps the old 'segue lembrete dos seus cheques' text. (7) Cancelar and the backdrop tap both close the sheet without opening WhatsApp, on both the loan and the cheque screen. Tapping inside the sheet (the title) does not close it. Reopening and picking an option still opens wa.me/5511999998888. (8) Sheet layout: the options are 358x61 and Cancelar is 358x48, all ≥44px touch targets, with good contrast. Deprecated packages detected: none. SafeAreaView issues detected: none blocking (see minor comment about bottom inset).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/pix_seed.js"],
+  "action_items": [
+    "Optional: the E45 card shows 'Valor a receber R$ 7.500,00' (Juros hoje R$ 1.500 including mora), but the overdue 'Juros + capital' message says R$ 7.200,00 (whole months only, 2 × R$ 600). This was already the case for the juros-only overdue message. Confirm with the user which value is intended.",
+    "Optional: in CobrarModal, add the safe-area bottom inset to the sheet's paddingBottom (useSafeAreaInsets), so Cancelar stays clear of the iPhone home indicator."
+  ],
+  "critical_code_review_comments": [
+    "CobrarModal is clean: it uses RN Modal, Pressable backdrop with an inner Pressable that stops the tap, testIDs on all 3 actions, and StyleSheet.create.",
+    "Overdue amounts come from buildAtrasoMsg (whole 30-day periods), while the not-overdue reminder uses totalComJuros.juros_hoje. Because of these two calculations, the screen total and the overdue message total can differ.",
+    "jurosa.pix.v1 is still not in the backup keys (carried over from iteration_31)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "localStorage reseeded via /app/tests/pix_seed.js (clears localStorage in the test browser only).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use /app/tests/pix_seed.js via page.evaluate after the first load. Override window.open with add_init_script to capture wa.me URLs. Loan WhatsApp testID: btn-whatsapp-emp. Cheque op WhatsApp testID: btn-whatsapp. Sheet testIDs: cobrar-juros, cobrar-juros-capital, cobrar-cancelar. Python 'in' checks with emoji strings returned False in the browser tool even though the text was correct, so compare without emoji or print the text and inspect it."
+}

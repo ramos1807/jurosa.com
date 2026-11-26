@@ -25,6 +25,7 @@ import { api, Client, Operacao } from "@/src/lib/api";
 import { formatBRL, formatCurrencyInput, isoToBrDate, parseBRL } from "@/src/lib/format";
 import { shiftVencimento } from "@/src/lib/localdb";
 import { buildAtrasoMsg, estaVencido, jurosDoMes, pixStore } from "@/src/lib/cobranca";
+import CobrarModal from "@/src/components/CobrarModal";
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
@@ -43,6 +44,7 @@ export default function OperacaoDetalhe() {
   const [amortIdx, setAmortIdx] = useState<number | null>(null);
   const [amortValor, setAmortValor] = useState("");
   const [amortSaving, setAmortSaving] = useState(false);
+  const [showCobrar, setShowCobrar] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -258,7 +260,7 @@ export default function OperacaoDetalhe() {
     }
   };
 
-  const onShareWhatsApp = async () => {
+  const onShareWhatsApp = async (comCapital: boolean) => {
     if (!op) return;
     // Cheques vencidos → mesma mensagem de JUROS EM ATRASO dos empréstimos (com PIX)
     const vencidos = (op.cheques || []).filter((c) => !c.recebido && estaVencido(c.vencimento));
@@ -269,8 +271,10 @@ export default function OperacaoDetalhe() {
             titulo: c.banco ? `Cheque ${c.banco} ${c.numero || ""}`.trim() : `Cheque ${i + 1}`,
             vencimento: c.vencimento,
             jurosMes: jurosDoMes(c.valor, op.taxa, op.periodo_taxa),
+            capital: c.valor,
           })),
           await pixStore.get(),
+          comCapital,
         )
       : buildCobrancaWhatsApp(op);
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
@@ -571,7 +575,7 @@ export default function OperacaoDetalhe() {
         <View style={styles.actionsRow}>
           <TouchableOpacity
             style={[styles.actionBtn, styles.whatsBtn]}
-            onPress={onShareWhatsApp}
+            onPress={() => setShowCobrar(true)}
             testID="btn-whatsapp"
           >
             <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
@@ -963,6 +967,7 @@ export default function OperacaoDetalhe() {
           </View>
         </View>
       </Modal>
+      <CobrarModal visible={showCobrar} onClose={() => setShowCobrar(false)} onPick={onShareWhatsApp} />
     </SafeAreaView>
   );
 }

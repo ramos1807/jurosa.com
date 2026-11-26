@@ -34,6 +34,7 @@ import {
 } from "@/src/lib/format";
 import { shiftVencimento } from "@/src/lib/localdb";
 import { buildAtrasoMsg, estaVencido, jurosDoMes, PixConfig, pixStore } from "@/src/lib/cobranca";
+import CobrarModal from "@/src/components/CobrarModal";
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
@@ -51,6 +52,7 @@ export default function EmprestimoDetalhe() {
   const [showAmort, setShowAmort] = useState(false);
   const [amortValor, setAmortValor] = useState("");
   const [amortSaving, setAmortSaving] = useState(false);
+  const [showCobrar, setShowCobrar] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -99,21 +101,27 @@ export default function EmprestimoDetalhe() {
   // — Vencimento + Juros na data de hoje (inclui atraso) + Valor A Pagar (capital + juros)
   // — Termina com versículo
   // Vencido → mensagem de JUROS EM ATRASO (com PIX das Configurações); em dia → lembrete simples
-  const buildCobrancaWhatsApp = (e: Emprestimo, jurosHoje: number, pix: PixConfig): string => {
+  const buildCobrancaWhatsApp = (e: Emprestimo, jurosHoje: number, pix: PixConfig, comCapital: boolean): string => {
     if (estaVencido(e.data_vencimento)) {
       return buildAtrasoMsg(
         e.client_name || "",
-        [{ vencimento: e.data_vencimento, jurosMes: jurosDoMes(e.valor_principal, e.taxa, e.periodo_taxa) }],
+        [{
+          vencimento: e.data_vencimento,
+          jurosMes: jurosDoMes(e.valor_principal, e.taxa, e.periodo_taxa),
+          capital: e.valor_principal,
+        }],
         pix,
+        comCapital,
       );
     }
-    const valorPagar = Math.round(((e.valor_principal || 0) + jurosHoje) * 100) / 100;
+    const valorPagar = Math.round(((comCapital ? e.valor_principal || 0 : 0) + jurosHoje) * 100) / 100;
     const lines: string[] = [];
     lines.push(`Olá ${e.client_name || ""}, segue lembrete do seu empréstimo:`);
     lines.push("");
     lines.push(`Vencimento: ${isoToBrDate(e.data_vencimento)}`);
     lines.push(`JUROS ${formatBRL(jurosHoje)}`);
-    lines.push(`Valor A PAGAR: ${formatBRL(valorPagar)}`);
+    if (comCapital) lines.push(`CAPITAL ${formatBRL(e.valor_principal || 0)}`);
+    lines.push(`Valor A PAGAR${comCapital ? " (juros + capital)" : " (só juros)"}: ${formatBRL(valorPagar)}`);
     lines.push("");
     lines.push("—");
     lines.push(
@@ -197,9 +205,9 @@ export default function EmprestimoDetalhe() {
     }
   };
 
-  const onShareWhatsApp = async () => {
+  const onShareWhatsApp = async (comCapital: boolean) => {
     if (!emp) return;
-    const text = buildCobrancaWhatsApp(emp, totalComJuros.juros_hoje, await pixStore.get());
+    const text = buildCobrancaWhatsApp(emp, totalComJuros.juros_hoje, await pixStore.get(), comCapital);
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
     const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
     const msg = encodeURIComponent(text);
@@ -567,7 +575,7 @@ export default function EmprestimoDetalhe() {
         <View style={styles.actionsRow}>
           <TouchableOpacity
             style={[styles.actionBtn, styles.whatsBtn]}
-            onPress={onShareWhatsApp}
+            onPress={() => setShowCobrar(true)}
             testID="btn-whatsapp-emp"
           >
             <Ionicons name="logo-whatsapp" size={18} color="#0a0a0a" />
@@ -973,6 +981,7 @@ export default function EmprestimoDetalhe() {
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
+      <CobrarModal visible={showCobrar} onClose={() => setShowCobrar(false)} onPick={onShareWhatsApp} />
     </SafeAreaView>
   );
 }

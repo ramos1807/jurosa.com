@@ -34,10 +34,16 @@ const diasDesde = (iso: string): number => {
 
 export const estaVencido = (iso?: string) => !!iso && diasDesde(iso) > 0;
 
-export type ItemAtraso = { titulo?: string; vencimento: string; jurosMes: number };
+export type ItemAtraso = { titulo?: string; vencimento: string; jurosMes: number; capital?: number };
 
 // Mensagem de JUROS EM ATRASO: uma data por mês vencido (a cada 30 dias a mais, acrescenta outra)
-export const buildAtrasoMsg = (nome: string, itens: ItemAtraso[], pix: PixConfig): string => {
+// comCapital = true → soma o capital e mostra o total a pagar (juros + capital)
+export const buildAtrasoMsg = (
+  nome: string,
+  itens: ItemAtraso[],
+  pix: PixConfig,
+  comCapital = false,
+): string => {
   const L: string[] = [`⚠️ *Atenção ${nome}*`, "━━━━━━━━━━━━━━━━", "🚨 *JUROS EM ATRASO*"];
   let totalGeral = 0;
   itens.forEach((it, i) => {
@@ -59,8 +65,15 @@ export const buildAtrasoMsg = (nome: string, itens: ItemAtraso[], pix: PixConfig
     L.push("📊 *JUROS EM ABERTO:*");
     for (const dt of datas) L.push(`❌ ${isoToBrDate(dt)} - Em Atraso (${diasDesde(dt)}d)`);
     L.push(`💵 *Total:* ${formatBRL(total)}`);
+    if (comCapital) {
+      const cap = it.capital || 0;
+      L.push(`🏦 *Capital:* ${formatBRL(cap)}`);
+      L.push(`✅ *Total a pagar (juros + capital):* ${formatBRL(total + cap)}`);
+      totalGeral += cap;
+    }
   });
-  if (itens.length > 1) L.push("", `💰 *TOTAL GERAL:* ${formatBRL(totalGeral)}`);
+  if (itens.length > 1)
+    L.push("", `💰 *TOTAL GERAL${comCapital ? " (juros + capital)" : ""}:* ${formatBRL(totalGeral)}`);
   L.push("━━━━━━━━━━━━━━━━");
   L.push(`💰 Pagamento: *CHAVE PIX ${pix.chave}*`);
   if (pix.empresa) L.push(pix.empresa);
