@@ -33,8 +33,17 @@ import {
   parseBRL,
 } from "@/src/lib/format";
 import { shiftVencimento } from "@/src/lib/localdb";
-import { addMonths, buildAtrasoMsg, estaVencido, jurosDoMes, PixConfig, pixStore } from "@/src/lib/cobranca";
+import { buildAtrasoMsg, estaVencido, inicioEmprestimo, jurosAteHoje, jurosDoMes, PixConfig, pixStore } from "@/src/lib/cobranca";
 import CobrarModal from "@/src/components/CobrarModal";
+
+// Juros já pagos que abatem o período atual (renovações pagas não contam: já moveram o vencimento)
+const jurosPagoPeriodo = (e: Emprestimo): number => {
+  const rolagemPaga = (e.juros_pagamentos || []).reduce(
+    (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
+    0,
+  );
+  return Math.max(0, (e.juros_pago || 0) - rolagemPaga);
+};
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
 
@@ -110,9 +119,9 @@ export default function EmprestimoDetalhe() {
           jurosMes: jurosDoMes(e.valor_principal, e.taxa, e.periodo_taxa),
           capital: e.valor_principal,
           // Conta desde o início do mês de juros em aberto (sem renovação = data do empréstimo)
-          inicio: (e.juros_pagamentos || []).some((p: any) => p?.tipo === "rolagem")
-            ? addMonths(e.data_vencimento, -1)
-            : e.data_emprestimo,
+          inicio: inicioEmprestimo(e),
+          jaPago: jurosPagoPeriodo(e),
+          pendente: e.juros_pendente || 0,
         }],
         pix,
         comCapital,
@@ -252,30 +261,14 @@ export default function EmprestimoDetalhe() {
   const toggleStatus = async () => {
     if (!emp) return;
     if (emp.status === "aberto") {
-      // Novo modelo: total = principal + juros original + juros_pendente + mora (atual)
-      // − juros_pago (já entrou no caixa via rolagem)
+      // Mesma conta da tela e da mensagem: capital + Juros hoje
       const principal = emp.valor_principal || 0;
-      const jurosOriginal = emp.juros_total || 0;
-      const jurosPendente = emp.juros_pendente || 0;
-      const jurosPago = emp.juros_pago || 0;
-      // mora: dias entre data_vencimento atual e hoje
-      const venc = new Date(`${emp.data_vencimento}T00:00:00`);
-      const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
-      const diasAtraso = Math.max(0, Math.round((hoje.getTime() - venc.getTime()) / 86400000));
-      const i = (emp.taxa || 0) / 100;
-      const mora = diasAtraso > 0
-        ? (emp.periodo_taxa === "mensal" ? principal * i * (diasAtraso / 30) : principal * i * diasAtraso)
-        : 0;
-      const totalDevido = principal + jurosOriginal + jurosPendente + mora;
-      const saldoAPagar = Math.max(0, totalDevido - jurosPago);
-
+      const saldoAPagar = totalComJuros.valor_com_juros;
       const linhas: string[] = [
         `Capital: ${formatBRL(principal)}`,
-        `Juros original: ${formatBRL(jurosOriginal)}`,
+        `Juros hoje: ${formatBRL(totalComJuros.juros_hoje)}`,
       ];
-      if (jurosPendente > 0) linhas.push(`Juros pendente (rolagens): ${formatBRL(jurosPendente)}`);
-      if (mora > 0) linhas.push(`Mora (${diasAtraso}d atrasado): ${formatBRL(mora)}`);
-      if (jurosPago > 0) linhas.push(`Juros já recebido: −${formatBRL(jurosPago)}`);
+      if (totalComJuros.dias_atraso > 0) linhas.push(`(${totalComJuros.dias_atraso} dia(s) em atraso)`);
 
       Alert.alert(
         "Quitar empréstimo?",
@@ -448,7 +441,8 @@ export default function EmprestimoDetalhe() {
     return { dias, juros, dias_restantes, juros_restante };
   }, [emp]);
 
-  // Calcula juros de mora (atraso) + total a receber HOJE
+  // Juros HOJE: mesma conta da mensagem de cobrança (desde a data do empréstimo:
+  // cada mês completo = 1 mês de juros; dias que sobram = proporcional ao dia)
   const totalComJuros = useMemo(() => {
     if (!emp || emp.status !== "aberto") {
       return { juros_atraso: 0, juros_hoje: emp?.juros_total ?? 0, valor_com_juros: emp?.valor_total ?? 0, dias_atraso: 0 };
@@ -457,27 +451,17 @@ export default function EmprestimoDetalhe() {
     const hoje = new Date();
     hoje.setHours(0, 0, 0, 0);
     const dias_atraso = Math.max(0, Math.round((hoje.getTime() - venc.getTime()) / 86400000));
-    const i = emp.taxa / 100;
-    let juros_atraso = 0;
-    if (dias_atraso > 0) {
-      if (emp.periodo_taxa === "mensal") {
-        if (emp.tipo_juros === "simples") juros_atraso = emp.valor_principal * i * (dias_atraso / 30);
-        else juros_atraso = emp.valor_principal * (Math.pow(1 + i, dias_atraso / 30) - 1);
-      } else {
-        if (emp.tipo_juros === "simples") juros_atraso = emp.valor_principal * i * dias_atraso;
-        else juros_atraso = emp.valor_principal * (Math.pow(1 + i, dias_atraso) - 1);
-      }
-    }
-    juros_atraso = Math.round(juros_atraso * 100) / 100;
-    // Valor a receber = principal + juros contratados não pagos + juros de
-    // renovação pendentes + mora. Renovações pagas não abatem o contratado.
     const jurosPendente = emp.juros_pendente || 0;
-    const rolagemPaga = (emp.juros_pagamentos || []).reduce(
-      (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
-      0,
-    );
-    const jurosPago = Math.max(0, (emp.juros_pago || 0) - rolagemPaga);
-    const juros_hoje_raw = Math.max(0, emp.juros_total - jurosPago) + jurosPendente + juros_atraso;
+    const jurosPago = jurosPagoPeriodo(emp);
+    let juros_atraso = 0;
+    let juros_hoje_raw: number;
+    if (dias_atraso > 0) {
+      const calc = jurosAteHoje(inicioEmprestimo(emp), jurosDoMes(emp.valor_principal, emp.taxa, emp.periodo_taxa));
+      juros_atraso = Math.round(Math.max(0, calc.total - emp.juros_total) * 100) / 100;
+      juros_hoje_raw = Math.max(0, calc.total - jurosPago) + jurosPendente;
+    } else {
+      juros_hoje_raw = Math.max(0, emp.juros_total - jurosPago) + jurosPendente;
+    }
     const juros_hoje = Math.round(Math.max(0, juros_hoje_raw) * 100) / 100;
     const valor_com_juros = Math.round((emp.valor_principal + juros_hoje) * 100) / 100;
     return { juros_atraso, juros_hoje, valor_com_juros, dias_atraso };
@@ -549,30 +533,13 @@ export default function EmprestimoDetalhe() {
               <Text style={styles.heroSmall}>{emp.prazo_dias}d</Text>
             </View>
           </View>
-          {isOpen && totalComJuros.juros_atraso > 0 && (() => {
-            // Mora pendente = parte do juros de mora que ainda não foi pago.
-            // Como pagamentos parciais cobrem primeiro o juros do período e só depois a mora,
-            // mora_pendente = max(0, (juros_periodo + mora) − pago), capped na mora total.
-            const jurosPeriodo = emp.juros_total || 0;
-            const mora = totalComJuros.juros_atraso;
-            const pago = emp.juros_pago || 0;
-            const restanteTotal = Math.max(0, (jurosPeriodo + mora) - pago);
-            const moraPendente = Math.min(restanteTotal, mora);
-            if (moraPendente <= 0.01) return null;
-            const diasMoraPendente = mora > 0 ? Math.round((moraPendente / mora) * totalComJuros.dias_atraso) : totalComJuros.dias_atraso;
-            return (
-              <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
-                <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
-                  ⚠️ {diasMoraPendente} dia(s) de mora pendente · {formatBRL(moraPendente)}
-                </Text>
-                {pago > 0 && (
-                  <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
-                    Total de mora: {formatBRL(mora)} ({totalComJuros.dias_atraso} dias vencidos) − {formatBRL(Math.max(0, pago - jurosPeriodo))} já pago
-                  </Text>
-                )}
-              </View>
-            );
-          })()}
+          {isOpen && totalComJuros.dias_atraso > 0 && (
+            <View style={{ marginTop: 10, padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.25)", borderWidth: 1 }}>
+              <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }} testID="emp-atraso-info">
+                ⚠️ {totalComJuros.dias_atraso} dia(s) em atraso · juros desde {isoToBrDate(inicioEmprestimo(emp))}: {formatBRL(totalComJuros.juros_hoje)}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Botões de compartilhar (WhatsApp + PDF) */}

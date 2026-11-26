@@ -41,6 +41,8 @@ export type ItemAtraso = {
   // Data a partir da qual os juros contam (empréstimo: data do empréstimo / último mês pago; cheque: vencimento)
   inicio?: string;
   inicioLabel?: string;
+  jaPago?: number; // juros já pagos no período (abatem do total)
+  pendente?: number; // juros de renovação ainda não pagos (somam no total)
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -56,6 +58,28 @@ const hojeISO = () => {
   return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
 };
 
+// Juros acumulados de `inicio` até hoje: cada mês completo = jurosMes; dias que sobram = proporcional (jurosMes/30 × dias)
+export const jurosAteHoje = (inicio: string, jurosMes: number) => {
+  const ini = inicio.slice(0, 10);
+  const meses: string[] = [];
+  for (let k = 1; k <= 120; k++) {
+    const d = addMonths(ini, k);
+    if (diasDesde(d) < 0) break;
+    meses.push(d);
+  }
+  const ultimo = meses.length ? meses[meses.length - 1] : ini;
+  const resto = Math.max(0, diasDesde(ultimo));
+  const proporcional = Math.round((jurosMes / 30) * resto * 100) / 100;
+  const total = Math.round((jurosMes * meses.length + proporcional) * 100) / 100;
+  return { inicio: ini, meses, resto, proporcional, total, dias: Math.max(0, diasDesde(ini)) };
+};
+
+// Início da contagem do empréstimo: sem renovação = data do empréstimo; renovado = 1 mês antes do vencimento atual
+export const inicioEmprestimo = (e: { data_emprestimo: string; data_vencimento: string; juros_pagamentos?: any[] }) =>
+  (e.juros_pagamentos || []).some((p: any) => p?.tipo === "rolagem")
+    ? addMonths(e.data_vencimento, -1)
+    : e.data_emprestimo;
+
 // Mensagem de JUROS EM ATRASO contando desde o início (data do empréstimo):
 // cada mês completo (30, 60, 90 dias…) = 1 mês de juros; dias que sobram = juros proporcionais ao dia.
 // comCapital = true → soma o capital e mostra o total a pagar (juros + capital)
@@ -68,17 +92,10 @@ export const buildAtrasoMsg = (
   const L: string[] = [`⚠️ *Atenção ${nome}*`, "━━━━━━━━━━━━━━━━", "🚨 *JUROS EM ATRASO*"];
   let totalGeral = 0;
   itens.forEach((it, i) => {
-    const inicio = (it.inicio || it.vencimento).slice(0, 10);
-    const meses: string[] = [];
-    for (let k = 1; k <= 120; k++) {
-      const d = addMonths(inicio, k);
-      if (diasDesde(d) < 0) break;
-      meses.push(d);
-    }
-    const ultimo = meses.length ? meses[meses.length - 1] : inicio;
-    const resto = Math.max(0, diasDesde(ultimo));
-    const proporcional = Math.round((it.jurosMes / 30) * resto * 100) / 100;
-    const total = Math.round((it.jurosMes * meses.length + proporcional) * 100) / 100;
+    const { inicio, meses, resto, proporcional, total: bruto } = jurosAteHoje(it.inicio || it.vencimento, it.jurosMes);
+    const jaPago = it.jaPago || 0;
+    const pendente = it.pendente || 0;
+    const total = Math.round((Math.max(0, bruto - jaPago) + pendente) * 100) / 100;
     totalGeral += total;
     if (itens.length > 1) {
       if (i > 0) L.push("");
@@ -93,6 +110,8 @@ export const buildAtrasoMsg = (
     meses.forEach((dt, k) => L.push(`❌ ${isoToBrDate(dt)} - ${(k + 1) * 30} dias - ${formatBRL(it.jurosMes)}`));
     if (resto > 0)
       L.push(`⏳ ${isoToBrDate(hojeISO())} - +${resto} dias (proporcional) - ${formatBRL(proporcional)}`);
+    if (jaPago > 0) L.push(`➖ Juros já pagos: ${formatBRL(jaPago)}`);
+    if (pendente > 0) L.push(`➕ Juros de renovação pendentes: ${formatBRL(pendente)}`);
     L.push(`💵 *Total juros até ${isoToBrDate(hojeISO())}:* ${formatBRL(total)}`);
     if (comCapital) {
       const cap = it.capital || 0;

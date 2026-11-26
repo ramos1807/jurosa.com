@@ -1,0 +1,27 @@
+{
+  "summary": "Frontend-only test at 390x844 (browser date 26/11/2026, so the seed exactly matched the user's example: emprestimo 05/08/2026, venc 05/09/2026). L1: hero Valor a receber R$ 4.110,00, Juros hoje R$ 1.110,00, emp-atraso-info '⚠️ 82 dia(s) em atraso · juros desde 05/08/2026: R$ 1.110,00'. The WhatsApp messages (cobrar-juros / cobrar-juros-capital) show months 05/09, 05/10, 05/11 at R$ 300 each, +21 days proportional R$ 210, Total juros R$ 1.110,00 and Total a pagar R$ 4.110,00, so the screen and the message match. L2 (not overdue): 3.300 / 300, no emp-atraso-info, reminder message 300 / 3.300. L3 (juros_pago 100): screen 4.010 / 1.010, red line 1.010, message has '➖ Juros já pagos: R$ 100,00', total 1.010 and juros+capital 4.010. Regression: the Receber juros e prorrogar sheet (emp-prorrog-confirmar) and the Amortizar sheet (amort-valor, amort-confirmar) both open. One inconsistency found by code review: the Quitar confirmation still uses the old daily mora formula.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Marcar como Quitado confirmation (toggleStatus)", "issue": "The 'Total a receber agora' text in the Quitar Alert still uses the old formula: principal + juros_total + pendente + daily mora (principal*taxa*diasAtraso/30) − juros_pago. For L1 that gives 3000+300+820 = R$ 4.120,00, but the screen shows R$ 4.110,00. For L3 it gives R$ 4.020,00 vs R$ 4.010,00. Found by code review: Alert.alert with buttons does nothing on react-native-web, so it can't be seen in the web preview. Reference: app/emprestimo/[id].tsx:264-291", "affected_testIDs": ["emp-toggle"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/juros_hoje_seed.js"],
+  "action_items": [
+    "Optional for consistency: change the toggleStatus Quitar Alert (app/emprestimo/[id].tsx:264-291) to use totalComJuros.valor_com_juros / juros_hoje (jurosAteHoje), not the old daily mora, so the Quitar total matches Valor a receber (4.110 for L1, not 4.120). Also check that api.quitarEmprestimo stores the same total."
+  ],
+  "critical_code_review_comments": [
+    "totalComJuros and buildAtrasoMsg now share jurosAteHoje + inicioEmprestimo + jurosPagoPeriodo, so the screen and the message use one source of truth.",
+    "toggleStatus still has its own copy of the old mora formula (DRY violation, values differ).",
+    "[id].tsx is 1121 lines (more than 700). Consider moving the sheets and the message builders into separate modules."
+  ],
+  "updated_files": ["/app/tests/juros_hoje_seed.js (new seed helper, not app code)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested checks (5/5)"},
+  "seed_data_creation": "localStorage cleared and seeded on the web preview only: client c1 Lesli; loans L1, L2, L3 in jurosa.emprestimos.v1 via /app/tests/juros_hoje_seed.js (dates relative to today; it also returns the expected value from a separate calculation).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Seed with page.evaluate(open('/app/tests/juros_hoje_seed.js').read()) after the first load, then go to /emprestimo/L1, L2, L3. Capture wa.me with add_init_script that overrides window.open. Alert.alert confirmations (Quitar) do nothing on web, so check them by code review."
+}
