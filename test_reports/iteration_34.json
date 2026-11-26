@@ -1,0 +1,29 @@
+{
+  "summary": "Frontend-only test at 390x844. The browser date was 26/11/2026. Seed: /app/tests/cheque_hoje_seed.js, client Gilson with OA, OB and OC, plus loan L1 (Lesli) for regression. OA, both sheet choices: the message matches the requested due-today format exactly: 'Olá Gilson! Cheque vencendo hoje', R$ 5.400,00, 'Hoje (26/11/2026)', '1️⃣ ⏳ 26/11/2026 - Em Aberto', 'Valor total: R$ 5.400,00', and it goes to wa.me/5511988887777. OB: 'Cheques vencendo hoje', 'STATUS DAS PARCELAS', 1️⃣ R$ 1.000,00 and 2️⃣ R$ 2.000,00, Valor and Valor total R$ 3.000,00. OC (vencimento 16/10/2026): '❌ 16/11/2026 - 30 dias - R$ 50,00', '⏳ 26/11/2026 - +10 dias (proporcional) - R$ 16,67', 'Total juros R$ 66,67'. With capital: Capital R$ 1.000,00 and Total a pagar R$ 1.066,67. The OC mora is 66,67 everywhere: operation screen ('Hoje com juros: R$ 1.066,67 (+R$ 66,67 de mora · 41d)'), Histórico card (VALOR HOJE 1.066,67, JUROS HOJE 116,67 = 50 desconto + 66,67), Cheques tab card (same values, total in aberto 9.466,67), Devedores (Gilson 9.466,67), cliente page ('Inclui R$ 66,67 de juros de atraso', 'Deve R$ 1.066,67') and the cliente WhatsApp summary. Loan regression: the L1 screen (4.110 / 1.110) and both messages are unchanged from iteration_33. A loan inconsistency that existed before this change: Histórico, Devedores and cliente page still show L1 as 4.120 / 820 of atraso (old daily mora).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Loan values in Histórico / Devedores / cliente page (existed before, not caused by this change)", "issue": "dividas() and clienteHistorico still use moraSobre (daily mora from vencimento) for loans. For L1 they show VALOR HOJE R$ 4.120,00 / JUROS HOJE R$ 1.120,00 and 'Atraso 82 dias: + R$ 820,00'. The loan screen and the WhatsApp message show R$ 4.110,00 / R$ 1.110,00 (jurosAteHoje from data_emprestimo). Cheques were moved to the shared formula, but loans in these lists were not. Reference: src/lib/localdb.ts:1227 and :1409", "affected_testIDs": ["valor-hoje-L1", "juros-hoje-L1", "devedor-c1"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/cheque_hoje_seed.js"],
+  "action_items": [
+    "Recommended, to match the user's 'same counting' request: change the loan mora in localdb dividas() (line ~1227) and clienteHistorico (line ~1409) to the same calculation as the loan screen (jurosAteHoje(inicioEmprestimo(e), jurosDoMes(...)) minus jurosPagoPeriodo, plus pendente). Then Histórico, Devedores and the cliente page show 4.110 for L1, not 4.120.",
+    "Minor: in operacao/[id].tsx onShareWhatsApp (overdue branch, lines 258-263), pass pendente: c.juros_pendente. Otherwise the message total leaves out juros_pendente while the screen's 'Hoje com juros' includes it (capital = c.valor also leaves it out)."
+  ],
+  "critical_code_review_comments": [
+    "moraCheque is now the single source for cheque atraso in dividas, clienteHistorico, the operation screen and the old reminder. Good.",
+    "The operation hero 'TOTAL A RECEBER' (OC: R$ 1.000,00) leaves out the mora, while Histórico and Cheques show 1.066,67. This is fine if intended, because the per-cheque 'Hoje com juros' line shows it.",
+    "The comment above _moraDoCheque (operacao/[id].tsx:95-97) still describes the old 'juros do dia × dias' formula.",
+    "operacao/[id].tsx is 1206 lines and localdb.ts is 2181 lines (both more than 700)."
+  ],
+  "updated_files": ["/app/tests/cheque_hoje_seed.js (new seed helper, not app code)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested checks (5/5); 1 inconsistency found that existed before (loan lists)"},
+  "seed_data_creation": "Web preview localStorage only (it is cleared by the seed): clients cg Gilson and c1 Lesli; ops OA, OB, OC; loan L1.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Seed with page.evaluate(open('/app/tests/cheque_hoje_seed.js').read()) after the first load. It returns hoje, vOC and expOC. Capture wa.me with add_init_script that overrides window.open. Testids: btn-whatsapp (op), btn-whatsapp-emp (loan), cobrar-juros, cobrar-juros-capital, divida-<numero>, hist-cobrar, whats-<client_id>. Expo restarted once during the test (ERR_CONNECTION_REFUSED for about 15s); retry after a short wait."
+}

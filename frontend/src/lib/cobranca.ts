@@ -80,6 +80,30 @@ export const inicioEmprestimo = (e: { data_emprestimo: string; data_vencimento: 
     ? addMonths(e.data_vencimento, -1)
     : e.data_emprestimo;
 
+// Mensagem de cheque(s) VENCENDO HOJE
+const NUM = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
+export const venceHoje = (iso?: string) => !!iso && diasDesde(iso) === 0;
+export const buildVenceHojeMsg = (nome: string, valores: number[]): string => {
+  const hoje = isoToBrDate(hojeISO());
+  const total = Math.round(valores.reduce((a, v) => a + (v || 0), 0) * 100) / 100;
+  const L: string[] = [
+    `Olá ${nome}! ${valores.length > 1 ? "Cheques vencendo hoje" : "Cheque vencendo hoje"}`,
+    "━━━━━━━━━━━━━━━━",
+    "📅 *VENCIMENTO HOJE*",
+    `💵 *Valor:* ${formatBRL(total)}`,
+    `📅 *Vencimento:* Hoje (${hoje})`,
+    `📊 *STATUS DA${valores.length > 1 ? "S PARCELAS" : " PARCELA"}:*`,
+  ];
+  valores.forEach((v, i) =>
+    L.push(`${NUM[i] || `${i + 1}.`} ⏳ ${hoje} - Em Aberto${valores.length > 1 ? ` - ${formatBRL(v)}` : ""}`),
+  );
+  L.push("💡 *Opções de Pagamento:*");
+  L.push(`✅ Valor total: ${formatBRL(total)}`);
+  L.push("Evite juros e multas pagando em dia!");
+  L.push("━━━━━━━━━━━━━━━━");
+  return L.join("\n");
+};
+
 // Mensagem de JUROS EM ATRASO contando desde o início (data do empréstimo):
 // cada mês completo (30, 60, 90 dias…) = 1 mês de juros; dias que sobram = juros proporcionais ao dia.
 // comCapital = true → soma o capital e mostra o total a pagar (juros + capital)

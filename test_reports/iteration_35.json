@@ -1,0 +1,29 @@
+{
+  "summary": "Frontend-only retest at 390x844. The browser date was 26/11/2026. Seeds: /app/tests/juros_hoje_seed.js and /app/tests/cheque_hoje_seed.js. CRITICAL REGRESSION FOUND AND FIXED: E1's change removed `const atraso` from the loan loop in clienteHistorico, but `dias_atraso: atraso` (localdb.ts:1438) still used it. Opening any client that has a loan (/cliente/<id>) showed the red screen 'ReferenceError: atraso is not defined'. I put the declaration back. After the fix, all loan values match everywhere. L1: Histórico VALOR HOJE R$ 4.110,00 / JUROS HOJE R$ 1.110,00. L3: 4.010,00 / 1.010,00. L2 (not overdue): 3.300,00 / 300,00. Histórico total-hoje 11.420,00 and vencido 8.120,00. Devedores total and Lesli card 11.420,00. Relatório 'A receber hoje' 11.420,00 and 'Total vencido' 8.120,00. Cliente page: Deve 4.110 / 4.010 / 3.300, total 11.420,00, 'Inclui R$ 1.620,00 de juros de atraso' (810 + 810), a receber 800. The cliente WhatsApp summary shows the same values. The loan screens L1 4.110/1.110 and L3 4.010/1.010 are unchanged, and 4.120 no longer appears anywhere. Overdue cheque OC with juros_pendente 20: the screen shows 'Hoje com juros R$ 1.086,67'. The message has the line '➕ Juros de renovação pendentes: R$ 20,00' and 'Total juros R$ 86,67', which equals the screen extra (1.086,67 − 1.000). With capital, 'Total a pagar R$ 1.086,67' equals 'Hoje com juros'. Regression: OC without pendente still shows 66,67 mora (screen 1.066,67, message total 66,67). The OA due-today message is unchanged.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "cliente/[id] (clienteHistorico)", "issue": "Red screen 'atraso is not defined'. The loan loop referenced `atraso` after its declaration was removed. Reference: src/lib/localdb.ts:1438. FIXED by T1: put back `const atraso = aberto ? Math.max(0, -diasPara(e.data_vencimento)) : 0;`", "testID": "hist-total-devido", "priority": "CRITICAL (fixed)"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/juros_hoje_seed.js", "/app/tests/cheque_hoje_seed.js"],
+  "action_items": [
+    "Keep T1's fix in localdb.ts clienteHistorico loan loop (the const atraso declaration). Run tsc / open the cliente page after edits like this.",
+    "Optional: in the cliente WhatsApp summary, L3 shows 'Valor original: R$ 3.200,00' (principal + juros not yet paid). A label like 'Valor em aberto' may be clearer."
+  ],
+  "critical_code_review_comments": [
+    "jurosHojeEmprestimo is now the single source for loan 'hoje' values in dividas, clienteHistorico (mora = jHoje − jr), Devedores and Relatório. Good.",
+    "For an overdue cheque, the screen's '(+R$ X de mora)' subtext leaves out juros_pendente. It is already in 'Valor a receber', so the total is consistent.",
+    "localdb.ts (2190 lines) and operacao/[id].tsx (1205 lines) are both more than 700 lines."
+  ],
+  "updated_files": ["/app/frontend/src/lib/localdb.ts (put back const atraso in the clienteHistorico loan loop)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% after the fix (3/3 requested checks). The cliente page crashed before the fix."},
+  "seed_data_creation": "Web preview localStorage only (cleared by the seeds): clients c1 Lesli and cg Gilson; loans L1, L2, L3; ops OA, OB, OC (OC juros_pendente was set to 20 temporarily).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Seed with page.evaluate(open(seed).read()) after the first load. Capture wa.me with add_init_script that overrides window.open. formatBRL uses nbsp (R$\\xa0). Testids: total-hoje, total-vencido, valor-hoje-<id>, juros-hoje-<id>, devedores-total, devedor-c1, hist-total-devido, hist-juros-atraso, hist-emp-<id>, hist-emp-mora-<id>, hist-cobrar, btn-whatsapp, cobrar-juros, cobrar-juros-capital.",
+  "rca_of_issue": "In the iteration_35 refactor, the lines `const atraso = ...` and `const mora = moraSobre(...)` were deleted from the loan loop in clienteHistorico. `mora` was redefined, but `atraso` was still used in `dias_atraso: atraso`. The result was a ReferenceError on every cliente page with loans. To reproduce: run juros_hoje_seed, then open /cliente/c1."
+}

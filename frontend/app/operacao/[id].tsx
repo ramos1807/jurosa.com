@@ -23,8 +23,8 @@ import * as Sharing from "expo-sharing";
 
 import { api, Client, Operacao } from "@/src/lib/api";
 import { formatBRL, formatCurrencyInput, isoToBrDate, parseBRL } from "@/src/lib/format";
-import { shiftVencimento } from "@/src/lib/localdb";
-import { buildAtrasoMsg, estaVencido, jurosDoMes, pixStore } from "@/src/lib/cobranca";
+import { moraCheque, shiftVencimento } from "@/src/lib/localdb";
+import { buildAtrasoMsg, buildVenceHojeMsg, estaVencido, jurosDoMes, pixStore, venceHoje } from "@/src/lib/cobranca";
 import CobrarModal from "@/src/components/CobrarModal";
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
@@ -92,23 +92,9 @@ export default function OperacaoDetalhe() {
     return lines.join("\n");
   };
 
-  // Calcula a MORA (juros do dia × dias de atraso) sobre o face value do cheque,
-  // usando a mesma fórmula da operação (taxa, periodo, tipo de juros).
+  // Juros de atraso do cheque: mesma conta da mensagem (desde o vencimento, mês completo + dias proporcionais).
   // Retorna 0 se o cheque ainda não venceu.
-  const _moraDoCheque = (o: Operacao, c: Operacao["cheques"][number], hoje: Date): number => {
-    if (!c?.vencimento) return 0;
-    const venc = new Date(`${c.vencimento}T00:00:00`);
-    const dias = Math.floor((hoje.getTime() - venc.getTime()) / 86400000);
-    if (dias <= 0) return 0;
-    const P = c.valor || 0;
-    const tx = (o.taxa || 0) / 100;
-    // converte para "períodos" baseado na taxa
-    const t = o.periodo_taxa === "mensal" ? dias / 30 : dias;
-    if (o.tipo_juros === "composto") {
-      return Math.round(P * (Math.pow(1 + tx, t) - 1) * 100) / 100;
-    }
-    return Math.round(P * tx * t * 100) / 100;
-  };
+  const _moraDoCheque = (o: Operacao, c: Operacao["cheques"][number]): number => moraCheque(c, o);
 
   // Mensagem simplificada de COBRANÇA via WhatsApp:
   // — Cheques VENCIDOS primeiro (com dias de atraso + juros do dia + valor + total a pagar)
@@ -142,7 +128,7 @@ export default function OperacaoDetalhe() {
         idx += 1;
         const venc = new Date(`${c.vencimento}T00:00:00`);
         const dias = Math.floor((hoje.getTime() - venc.getTime()) / 86400000);
-        const mora = _moraDoCheque(o, c, hoje);
+        const mora = _moraDoCheque(o, c);
         const total = (c.valor || 0) + mora;
         lines.push(`*Cheque ${idx}*`);
         lines.push(`Vencimento: ${isoToBrDate(c.vencimento)}`);
@@ -264,6 +250,7 @@ export default function OperacaoDetalhe() {
     if (!op) return;
     // Cheques vencidos → mesma mensagem de JUROS EM ATRASO dos empréstimos (com PIX)
     const vencidos = (op.cheques || []).filter((c) => !c.recebido && estaVencido(c.vencimento));
+    const hojeCh = (op.cheques || []).filter((c) => !c.recebido && venceHoje(c.vencimento));
     const text = vencidos.length
       ? buildAtrasoMsg(
           op.client_name || "",
@@ -272,10 +259,13 @@ export default function OperacaoDetalhe() {
             vencimento: c.vencimento,
             jurosMes: jurosDoMes(c.valor, op.taxa, op.periodo_taxa),
             capital: c.valor,
+            pendente: c.juros_pendente || 0,
           })),
           await pixStore.get(),
           comCapital,
         )
+      : hojeCh.length
+      ? buildVenceHojeMsg(op.client_name || "", hojeCh.map((c) => c.valor))
       : buildCobrancaWhatsApp(op);
     const tel = (cliente?.telefone || "").replace(/\D/g, "");
     const full = tel ? (tel.length <= 11 ? `55${tel}` : tel) : "";
@@ -606,13 +596,8 @@ export default function OperacaoDetalhe() {
           const pendente = c.juros_pendente || 0;
           // Modelo novo: a receber = face + juros pendente acumulado
           const valorAReceberHoje = Math.max(0, (c.valor || 0) + pendente);
-          // Hoje com juros (informativo): inclui mora diária se vencido
-          const iTaxa = (op.taxa || 0) / 100;
-          const moraInformativa = isOverdue
-            ? (op.periodo_taxa === "mensal"
-                ? (c.valor || 0) * iTaxa * (diasAtraso / 30)
-                : (c.valor || 0) * iTaxa * diasAtraso)
-            : 0;
+          // Hoje com juros: mesma conta da mensagem de atraso (mês completo + dias proporcionais)
+          const moraInformativa = isOverdue ? moraCheque(c, op) : 0;
           const valorHojeComJuros = Math.round((valorAReceberHoje + moraInformativa) * 100) / 100;
 
           const statusColor = isReceived ? colors.primary : (isOverdue ? colors.danger : colors.warning);

@@ -1,6 +1,7 @@
 // Local-only data store (offline-first). Mirrors the backend API shape but uses
 // AsyncStorage as the single source of truth. Everything runs on-device.
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { estaVencido, inicioEmprestimo, jurosAteHoje, jurosDoMes } from "@/src/lib/cobranca";
 
 // =================================================================
 //  Types (keep in sync with api.ts)
@@ -234,6 +235,27 @@ type JurosEvento = {
   detalhe: string;
 };
 // Juros de atraso (mora) sobre um valor, pela mesma taxa da operação.
+// Atraso de CHEQUE: mesma conta da mensagem — desde o vencimento, cada mês completo = 1 mês de
+// juros e os dias que sobram = proporcional ao dia.
+export const moraCheque = (ch: { valor?: number; vencimento?: string; recebido?: boolean }, op: { taxa: number; periodo_taxa: string }): number =>
+  !ch.recebido && ch.vencimento && estaVencido(ch.vencimento)
+    ? jurosAteHoje(ch.vencimento, jurosDoMes(ch.valor || 0, op.taxa, op.periodo_taxa)).total
+    : 0;
+
+// Juros de HOJE de um empréstimo aberto — mesma conta da tela e da mensagem:
+// vencido → desde a data do empréstimo (ou do último mês renovado), mês completo + dias proporcionais,
+// menos juros já pagos no período, mais renovações pendentes.
+export const jurosHojeEmprestimo = (e: any): number => {
+  const rolPaga = (e.juros_pagamentos || []).reduce(
+    (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
+    0,
+  );
+  const pago = Math.max(0, (e.juros_pago || 0) - rolPaga);
+  const base = estaVencido(e.data_vencimento)
+    ? jurosAteHoje(inicioEmprestimo(e), jurosDoMes(e.valor_principal || 0, e.taxa, e.periodo_taxa)).total
+    : e.juros_total || 0;
+  return round2(Math.max(0, base - pago) + (e.juros_pendente || 0));
+};
 export function moraSobre(
   valor: number,
   taxa: number,
@@ -1184,7 +1206,7 @@ export const localdb = {
         const dias_para_vencer = Math.round((vd - td) / 86400000);
         const vencido = dias_para_vencer < 0;
         const client = op.client_id ? clientById.get(op.client_id) : undefined;
-        const moraCh = moraSobre(ch.valor || 0, op.taxa, op.periodo_taxa, op.tipo_juros, vencido ? -dias_para_vencer : 0);
+        const moraCh = moraCheque(ch, op);
         const pendCh = ch.juros_pendente || 0;
         items.push({
           type: "cheque",
@@ -1217,13 +1239,7 @@ export const localdb = {
       const dias_para_vencer = Math.round((vd - td) / 86400000);
       const vencido = dias_para_vencer < 0;
       const client = e.client_id ? clientById.get(e.client_id) : undefined;
-      const moraE = moraSobre(e.valor_principal || 0, e.taxa, e.periodo_taxa, e.tipo_juros, vencido ? -dias_para_vencer : 0);
-      const rolPaga = (e.juros_pagamentos || []).reduce(
-        (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
-        0,
-      );
-      const jHoje =
-        Math.max(0, (e.juros_total || 0) - ((e.juros_pago || 0) - rolPaga)) + (e.juros_pendente || 0) + moraE;
+      const jHoje = jurosHojeEmprestimo(e);
       items.push({
         type: "emprestimo",
         juros_hoje: round2(jHoje),
@@ -1367,7 +1383,7 @@ export const localdb = {
         const venc = ch.vencimento || op.data_operacao;
         const jp = (ch.recebido ? ch.juros || 0 : 0) + (ch.juros_pago || 0);
         const atraso = ch.recebido ? 0 : Math.max(0, -diasPara(venc));
-        const mora = moraSobre(ch.valor || 0, op.taxa, op.periodo_taxa, op.tipo_juros, atraso);
+        const mora = moraCheque(ch, op);
         juros_pagos += jp;
         if (!ch.recebido) {
           devido += (ch.valor || 0) + (ch.juros_pendente || 0) + mora;
@@ -1399,7 +1415,6 @@ export const localdb = {
       const jp = e.juros_pago || 0;
       const aberto = e.status === "aberto";
       const atraso = aberto ? Math.max(0, -diasPara(e.data_vencimento)) : 0;
-      const mora = moraSobre(e.valor_principal || 0, e.taxa, e.periodo_taxa, e.tipo_juros, atraso);
       const rolagemPaga = (e.juros_pagamentos || []).reduce(
         (a: number, p: any) => a + (p?.tipo === "rolagem" && p.pagar_agora ? Number(p.valor || 0) : 0),
         0,
@@ -1407,6 +1422,8 @@ export const localdb = {
       const jr = aberto
         ? Math.max(0, (e.juros_total || 0) - (jp - rolagemPaga)) + (e.juros_pendente || 0)
         : 0;
+      // Atraso = diferença entre os juros de hoje (mesma conta da tela/mensagem) e o contratado
+      const mora = aberto ? round2(Math.max(0, jurosHojeEmprestimo(e) - jr)) : 0;
       juros_pagos += jp;
       if (aberto) {
         devido += (e.valor_principal || 0) + jr + mora;
