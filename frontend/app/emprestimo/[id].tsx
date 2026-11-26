@@ -270,27 +270,27 @@ export default function EmprestimoDetalhe() {
       ];
       if (totalComJuros.dias_atraso > 0) linhas.push(`(${totalComJuros.dias_atraso} dia(s) em atraso)`);
 
-      Alert.alert(
-        "Quitar empréstimo?",
-        `${linhas.join("\n")}\n──────────────\nTotal a receber agora: ${formatBRL(saldoAPagar)}\n\nConfirmar quitação?`,
-        [
-          { text: "Cancelar", style: "cancel" },
-          {
-            text: "Quitar",
-            onPress: async () => {
-              setActing(true);
-              try {
-                const next = await api.quitarEmprestimo(emp.id);
-                setEmp(next);
-              } catch (e: any) {
-                Alert.alert("Erro", e?.message ?? "Falha");
-              } finally {
-                setActing(false);
-              }
-            },
-          },
-        ],
-      );
+      const texto = `${linhas.join("\n")}\n──────────────\nTotal a receber agora: ${formatBRL(saldoAPagar)}\n\nOs juros entram no saldo e em Juros recebidos.\nConfirmar quitação?`;
+      const quitar = async () => {
+        setActing(true);
+        try {
+          const next = await api.quitarEmprestimo(emp.id);
+          setEmp(next);
+        } catch (e: any) {
+          Alert.alert("Erro", e?.message ?? "Falha");
+        } finally {
+          setActing(false);
+        }
+      };
+      // No navegador o Alert com botões não aparece: usa a confirmação do navegador
+      if (Platform.OS === "web") {
+        if (window.confirm(`Quitar empréstimo?\n\n${texto}`)) await quitar();
+        return;
+      }
+      Alert.alert("Quitar empréstimo?", texto, [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Quitar", onPress: quitar },
+      ]);
     } else {
       setActing(true);
       try {
@@ -504,7 +504,7 @@ export default function EmprestimoDetalhe() {
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl }}>
         <View style={[styles.heroCard, { borderColor: isOpen ? "rgba(245,158,11,0.4)" : "rgba(16,185,129,0.4)" }]}>
           <View style={styles.statusRow}>
-            <Text style={styles.heroEyebrow}>VALOR A RECEBER</Text>
+            <Text style={styles.heroEyebrow}>{isOpen ? "VALOR A RECEBER" : "VALOR RECEBIDO"}</Text>
             <View
               style={[
                 styles.badge,
@@ -517,7 +517,7 @@ export default function EmprestimoDetalhe() {
             </View>
           </View>
           <Text style={[styles.heroValue, { color: isOpen ? colors.warning : colors.primary }]} testID="emp-total">
-            {formatBRL(isOpen ? totalComJuros.valor_com_juros : emp.valor_total)}
+            {formatBRL(isOpen ? totalComJuros.valor_com_juros : (emp.valor_principal || 0) + (emp.juros_pago || 0))}
           </Text>
           <View style={styles.heroRow}>
             <View>
@@ -525,8 +525,8 @@ export default function EmprestimoDetalhe() {
               <Text style={styles.heroSmall}>{formatBRL(emp.valor_principal)}</Text>
             </View>
             <View>
-              <Text style={styles.heroLabel}>Juros hoje</Text>
-              <Text style={[styles.heroSmall, { color: colors.primary }]}>{formatBRL(isOpen ? totalComJuros.juros_hoje : emp.juros_total)}</Text>
+              <Text style={styles.heroLabel}>{isOpen ? "Juros hoje" : "Juros recebidos"}</Text>
+              <Text style={[styles.heroSmall, { color: colors.primary }]}>{formatBRL(isOpen ? totalComJuros.juros_hoje : emp.juros_pago || 0)}</Text>
             </View>
             <View>
               <Text style={styles.heroLabel}>Prazo</Text>

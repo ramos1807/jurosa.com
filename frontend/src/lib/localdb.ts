@@ -391,7 +391,8 @@ function jurosEventos(ops: Operacao[], emprestimos: Emprestimo[]): JurosEvento[]
     for (const p of pgs) {
       const pd = String(p?.data || "").slice(0, 10);
       if (pd.length < 7) continue;
-      let valor = Number(p.valor || 0);
+      // Quitação: a parte que cobre renovação pendente já foi contada na própria renovação
+      let valor = Number(p.valor || 0) - (p.tipo === "quitacao" ? Number(p.pendente || 0) : 0);
       if (!(valor > 0)) continue;
       if (p.tipo === "rolagem") {
         // Renovação (paga ou a pagar): juros novos, contam no mês da renovação.
@@ -1030,18 +1031,23 @@ export const localdb = {
     let emp_juros_pendente_atraso = 0;
     let emp_capital_aberto = 0;
     let emp_rolagem_juros = 0;
+    // Juros recebidos além do contratado (atraso pago na quitação ou em pagamentos)
+    let emp_juros_extra = 0;
     for (const e of emprestimos) {
       emprestimos_principal += e.valor_principal;
       emprestimos_juros += e.juros_total;
       emp_juros_recebido += e.juros_pago || 0;
       emp_juros_pendente_atraso += e.juros_pendente || 0;
       let rolagemPaga = 0;
+      let pendQuitado = 0;
       for (const p of (e.juros_pagamentos || []) as any[]) {
+        if (p?.tipo === "quitacao") pendQuitado += Number(p.pendente || 0);
         if (p?.tipo === "rolagem") {
           emp_rolagem_juros += Number(p.valor || 0);
           if (p.pagar_agora) rolagemPaga += Number(p.valor || 0);
         }
       }
+      emp_juros_extra += Math.max(0, (e.juros_pago || 0) - rolagemPaga - pendQuitado - (e.juros_total || 0));
       if (e.status === "aberto") {
         emprestimos_abertos += 1;
         emp_capital_aberto += e.valor_principal;
@@ -1128,7 +1134,7 @@ export const localdb = {
       emp_capital_aberto +
       emp_juros_a_receber;
     const juros_total_geral =
-      cheques_juros + cheques_rolagem_juros + emprestimos_juros + emp_rolagem_juros;
+      cheques_juros + cheques_rolagem_juros + emprestimos_juros + emp_rolagem_juros + emp_juros_extra;
 
     const stats: DashboardStats = {
       capital_emprestado: round2(cheques_liquido + emprestimos_principal),
@@ -1730,6 +1736,18 @@ export const localdb = {
     if (idx === -1) throw new Error("Empréstimo não encontrado");
     list[idx].status = "quitado";
     list[idx].data_quitacao = todayISO();
+    // Lança no caixa os juros recebidos na quitação (mesma conta da tela: Juros hoje)
+    const jurosQuit = jurosHojeEmprestimo(list[idx]);
+    const pendQuit = list[idx].juros_pendente || 0;
+    if (jurosQuit > 0) {
+      list[idx].juros_pagamentos = [
+        ...(list[idx].juros_pagamentos || []),
+        // `pendente` = parte que cobre renovações não pagas (já contadas no total de juros)
+        { tipo: "quitacao", valor: jurosQuit, data: todayISO(), pendente: pendQuit } as any,
+      ];
+      list[idx].juros_pago = round2((list[idx].juros_pago || 0) + jurosQuit);
+      list[idx].juros_pendente = 0;
+    }
     await setList(K_EMPRESTIMOS, list);
     return list[idx];
   },
@@ -1740,6 +1758,17 @@ export const localdb = {
     if (idx === -1) throw new Error("Empréstimo não encontrado");
     list[idx].status = "aberto";
     list[idx].data_quitacao = null;
+    // Desfaz o lançamento de juros feito na quitação
+    const pgs = (list[idx].juros_pagamentos || []) as any[];
+    const quits = pgs.filter((p) => p?.tipo === "quitacao");
+    const quit = quits.reduce((a, p) => a + Number(p.valor || 0), 0);
+    if (quit > 0) {
+      list[idx].juros_pagamentos = pgs.filter((p) => p?.tipo !== "quitacao");
+      list[idx].juros_pago = round2(Math.max(0, (list[idx].juros_pago || 0) - quit));
+      list[idx].juros_pendente = round2(
+        (list[idx].juros_pendente || 0) + quits.reduce((a, p) => a + Number(p.pendente || 0), 0),
+      );
+    }
     await setList(K_EMPRESTIMOS, list);
     return list[idx];
   },

@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only retest (web preview, 390x844, localStorage seeded with juros_hoje_seed.js and a 10.000 aporte; browser date 2026-11-26). All 4 requested checks pass, and the iteration_36 bug is fixed. L2 had juros_pendente 50 and an unpaid rolagem of 50. The confirm showed 3.350. Saldo went from 1.100 to 4.450 (+3.350). Painel Total stayed at 950 with Recebido 450 and A receber 500, so they add up. The mora-pendente warning was gone. The stored quitação entry had pendente 50 and juros_pendente 0. Reabrir L2 restored juros_pendente 50, removed the quitação entry and set juros_pago to 0. The Painel then matched the before state exactly (1.100; 950 = 100 + 850; warning back). For quitado L1 the hero shows VALOR RECEBIDO R$ 4.110,00 and JUROS RECEBIDOS R$ 1.110,00. The L1 regression matches iteration_36: confirm 4.110, saldo 5.210, Total 1.710 = 1.210 + 500, Este mês 1.210; reabrir returns to 1.100 / 900 / 100 / 800. No page errors. One leftover double count remains on the 'Juros por Mês' screen and the 'juros-mes' card. They count the pending renovação twice when the loan is quitado.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Juros por Mês / juros-mes (jurosEventos)", "issue": "With L2 pending rolagem 50 quitado, Juros por Mês shows Nov/2026 R$ 400 with entries renovação 50, quitação 50 and 10% a.m. 300. The total shows R$ 1.000, while the Painel Juros total shows 950. The juros-mes card went from 350 to 400 and should stay at 350. jurosEventos counts the rolagem in its own month, and then counts the quitação excess (350 − 300 contratado = 50) again. It does not subtract p.pendente the way the dashboard emp_juros_extra now does. Fix: for p.tipo === 'quitacao', valor -= Number(p.pendente || 0) before the contratado coverage. Reference: /app/frontend/src/lib/localdb.ts:396-405", "testID": "rm-total-juros / juros-mes", "priority": "MEDIUM"},
+      {"component": "Loan HISTÓRICO DE JUROS RECEBIDOS", "issue": "Unpaid rolagem entries (pagar_agora:false) are listed as 'R$ 50,00 · Recebido em 26/11/2026' next to the quitação 350. This suggests 400 was received when only 350 was. There is still no type label (renovação/quitação). This is pre-existing. Reference: /app/frontend/app/emprestimo/[id].tsx:622-650", "testID": "del-pg-0", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/quitacao_caixa_flow.py", "/app/tests/juros_hoje_seed.js"],
+  "action_items": [
+    "In jurosEventos (localdb.ts ~L398-405), subtract the quitação entry's `pendente` from its valor so a quitação that settles a pending renovação is not counted again in Juros por Mês / juros-mes.",
+    "Optional: in the loan history, label each entry by type and show unpaid rolagens as 'a receber/renovação', not 'Recebido em'."
+  ],
+  "critical_code_review_comments": [
+    "The quitado hero uses `emp.juros_pago || emp.juros_total`. A loan quitado with 0 juros (e.g. via amortização) would show juros_total as received. Consider `emp.juros_pago ?? 0`.",
+    "amortizarEmprestimo that brings principal to 0 still marks the loan quitado without the quitação caixa entry (noted before).",
+    "localdb.ts (2219 lines) and emprestimo/[id].tsx (1105 lines) are > 700 lines."
+  ],
+  "updated_files": ["/app/tests/quitacao_caixa_flow.py (appended iteration_37 expectations as comments)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% of the 4 requested checks. 1 residual double count in Juros por Mês."},
+  "seed_data_creation": "Web preview localStorage only: juros_hoje_seed.js (c1 Lesli; L1, L2, L3), TEST_m1 aporte 10.000, plus L2.juros_pendente=50 with a rolagem entry {valor:50, pagar_agora:false}.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "localStorage is reset on each browser_automation call, so re-seed every time. Accept window.confirm via the dialog handler. emp-toggle quitar/reabrir (reabrir has no confirm). Tapping card-juros-consolidado opens Juros por Mês (rm-total-juros, rm-mes-YYYY-MM). Browser date was 2026-11-26.",
+  "rca_of_issue": "The dashboard fix (pendQuitado subtracted in emp_juros_extra) works. jurosEventos, used for juros-mes and Juros por Mês, has its own separate logic and was not updated. It counts the rolagem value as a new event and then counts the quitação amount above juros_total. That amount includes the same pendente."
+}

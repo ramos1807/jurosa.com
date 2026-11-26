@@ -1,0 +1,37 @@
+{
+  "summary": "Frontend-only test (web preview, 390x844, localStorage seeded with juros_hoje_seed.js and a 10.000 aporte; browser date 2026-11-26) of the change where quitação now puts the received juros into the Caixa. All 6 requested checks pass. Quitar L1: the confirm text shows Capital 3.000 / Juros hoje 1.110 / 82 dias em atraso / Total a receber agora R$ 4.110,00. Saldo went from 1.100 to 5.210 (+4.110). Juros total went from 900 to 1.710: Recebido 100 to 1.210 (+1.110), A receber 800 to 500, and Recebido + A receber = Total. 'Este mês · Juros recebidos' went from 100 to 1.210, and Resumo mensal for Nov/2026 shows 1.210. The loan history shows 1.110 dated 26/11, and Dívidas pagas lists L1 (Juros pago 1.110, history row labelled 'quitação'). Reabrir L1 stores status aberto, juros_pago 0 and no payments, and shows emp-total 4.110; the Painel matches the before state exactly. Quitar L2 (not overdue): confirm shows 3.300; saldo +3.300; Recebido +300; Total stays 900. Quitar L3 (100 already paid): confirm shows 4.010; saldo +4.010. Dismissing the confirm changes nothing. No page errors. Additional edge test found one real bug: when the loan has a pending renovação (juros_pendente > 0), Juros total counts it twice and the 'Juros de mora pendente' warning stays after quitação.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Dashboard juros total / quitarEmprestimo with juros_pendente", "issue": "Seed: L2 with juros_pendente 50 and juros_pagamentos [{tipo:'rolagem', valor:50, pagar_agora:false}]. Before quitar: Total 950 = Recebido 100 + A receber 850. After quitar (confirm shows 3.350, saldo +3.350 is correct): Total 1.000, Recebido 450, A receber 500, so 450 + 500 ≠ 1.000. The pending 50 is counted twice: once in emp_rolagem_juros and again in emp_juros_extra (juros_pago − rolagemPaga − juros_total = 350 − 0 − 300 = 50). Reference: /app/frontend/src/lib/localdb.ts:1047 and :1737-1744", "testID": "card-juros-consolidado", "priority": "MEDIUM"},
+      {"component": "Juros de mora pendente warning after quitação", "issue": "quitarEmprestimo adds juros_pendente to the quitação amount but does not set e.juros_pendente to 0. emp_juros_pendente_atraso then still counts it for the quitado loan. In the test, the Painel kept showing '⚠️ Juros de mora pendente: R$ 50,00' after the loan was quitado. Reference: /app/frontend/src/lib/localdb.ts:1039, :1186, :1737", "testID": "card-juros-consolidado", "priority": "MEDIUM"},
+      {"component": "Emprestimo detail hero for a quitado loan", "issue": "After quitar L1 (4.110 actually received), the hero still reads 'VALOR A RECEBER R$ 3.300,00' and 'JUROS HOJE R$ 300,00' (valor_total / juros_total). This is misleading. For quitado loans it should show what was received (4.110 / juros 1.110) or 0 a receber. 'Juros recebido (caixa) R$ 1.110,00' in the DADOS section is correct. Reference: /app/frontend/app/emprestimo/[id].tsx:448, :520", "testID": "emp-total", "priority": "LOW"},
+      {"component": "Loan HISTÓRICO DE JUROS RECEBIDOS row", "issue": "The quitação payment appears only as 'R$ 1.110,00 · Recebido em 26/11/2026' with no type label. Dívidas pagas does label it 'quitação'. Adding a label (quitação / renovação / juros) would help. Deleting this row (del-pg-i) uses Alert.alert with buttons, which does nothing on web. Reference: /app/frontend/app/emprestimo/[id].tsx:625-650", "testID": "del-pg-0", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Painel", "issues": ["The 'A receber (capital + juros)' row is labelled 'Inclui mora dos vencidos', but the value (valor_a_receber_bruto) is capital + contracted juros only, with no mora. Before quitação it showed 9.800, while the overdue loans' real Juros hoje add up to 11.420. Patrimônio therefore jumps by 810 when L1 is quitado. This is a pre-existing labelling/calculation mismatch."]},
+      {"screen": "Dívidas pagas sheet", "issues": ["'Valor recebido R$ 3.000,00' / TOTAL RECEBIDO count only the capital, not capital + juros (4.110). 'Principal R$ 0,00' and 'Dias usados 0 dias' look wrong for L1. These look pre-existing."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/quitacao_caixa_flow.py", "/app/tests/juros_hoje_seed.js"],
+  "action_items": [
+    "In quitarEmprestimo: when jurosHoje includes juros_pendente, set juros_pendente to 0 and store the cleared amount on the quitação entry (e.g. pendente_quitado) so reabrirEmprestimo can restore it. Alternatively, exclude pending-rolagem value from emp_juros_extra. Either way, Recebido + A receber must equal Total, and the mora warning must disappear after quitação.",
+    "Emprestimo detail: for status quitado, show amount received (capital + juros_pago) instead of 'VALOR A RECEBER valor_total' and 'JUROS HOJE juros_total'.",
+    "Optional: label payment types in the loan history; make del-pg confirmation work on web (window.confirm), as was done for emp-toggle.",
+    "Optional: fix the 'Inclui mora dos vencidos' hint, or include mora in valor_a_receber_bruto."
+  ],
+  "critical_code_review_comments": [
+    "Juros do mês (mes_juros, jurosEventos) only counts the amount above the contracted juros at quitação (L1: +810, L2: +0). This is consistent with the 'juros feitos' accrual concept, while 'Este mês · Juros recebidos' counts the full 1.110. The two cards will differ, which is fine, but the main agent should be aware.",
+    "amortizarEmprestimo that brings principal to 0 marks the loan quitado without adding any juros to caixa. This is inconsistent with the new quitação behaviour.",
+    "localdb.ts is 2209 lines and emprestimo/[id].tsx is 1104 lines (> 700). Consider splitting them."
+  ],
+  "updated_files": ["/app/tests/quitacao_caixa_flow.py (new playwright snippet)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% of the 6 requested checks. 1 extra edge case (juros_pendente) failed."},
+  "seed_data_creation": "Web preview localStorage only (cleared by the seed): client c1 Lesli; loans L1, L2, L3; movimento TEST_m1 aporte 10.000. For the edge test, L2 was given juros_pendente 50 and a pending rolagem.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "localStorage does not persist between browser_automation calls, so re-seed in each script. Accept window.confirm with page.on('dialog', lambda d: asyncio.ensure_future(d.accept())). Reabrir has no confirm. Testids: emp-toggle, emp-total, saldo-disponivel, card-juros-consolidado (Recebido/A receber have no testIDs; read the card's inner_text), mes-juros-recebidos, juros-mes, paga-<id>, rm-total-juros, rm-mes-YYYY-MM. Browser date was 2026-11-26.",
+  "rca_of_issue": "Double count: jurosHojeEmprestimo includes e.juros_pendente (pending rolagem). quitarEmprestimo adds it to juros_pago but leaves juros_pendente and the rolagem entry (pagar_agora:false) in place. The dashboard counts the rolagem value in emp_rolagem_juros, then counts it again in emp_juros_extra, and keeps it in emp_juros_pendente_atraso. Repro: run the seed, set L2.juros_pendente=50 and add a rolagem entry {valor:50, pagar_agora:false}, then quitar L2 and check Painel (Total 1.000 vs 450 + 500)."
+}
