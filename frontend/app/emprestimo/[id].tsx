@@ -33,7 +33,7 @@ import {
   parseBRL,
 } from "@/src/lib/format";
 import { shiftVencimento } from "@/src/lib/localdb";
-import { buildAtrasoMsg, estaVencido, jurosDoMes, PixConfig, pixStore } from "@/src/lib/cobranca";
+import { addMonths, buildAtrasoMsg, estaVencido, jurosDoMes, PixConfig, pixStore } from "@/src/lib/cobranca";
 import CobrarModal from "@/src/components/CobrarModal";
 import { colors, radius, space } from "@/src/lib/theme";
 import { RECEIPT_LOGO } from "@/src/lib/receiptLogo";
@@ -109,6 +109,10 @@ export default function EmprestimoDetalhe() {
           vencimento: e.data_vencimento,
           jurosMes: jurosDoMes(e.valor_principal, e.taxa, e.periodo_taxa),
           capital: e.valor_principal,
+          // Conta desde o início do mês de juros em aberto (sem renovação = data do empréstimo)
+          inicio: (e.juros_pagamentos || []).some((p: any) => p?.tipo === "rolagem")
+            ? addMonths(e.data_vencimento, -1)
+            : e.data_emprestimo,
         }],
         pix,
         comCapital,

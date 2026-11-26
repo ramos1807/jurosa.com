@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatBRL, isoToBrDate } from "@/src/lib/format";
-import { shiftVencimento } from "@/src/lib/localdb";
 
 // Dados de pagamento usados nas mensagens de cobrança (editáveis em Configurações)
 const K_PIX = "jurosa.pix.v1";
@@ -34,9 +33,31 @@ const diasDesde = (iso: string): number => {
 
 export const estaVencido = (iso?: string) => !!iso && diasDesde(iso) > 0;
 
-export type ItemAtraso = { titulo?: string; vencimento: string; jurosMes: number; capital?: number };
+export type ItemAtraso = {
+  titulo?: string;
+  vencimento: string;
+  jurosMes: number;
+  capital?: number;
+  // Data a partir da qual os juros contam (empréstimo: data do empréstimo / último mês pago; cheque: vencimento)
+  inicio?: string;
+  inicioLabel?: string;
+};
 
-// Mensagem de JUROS EM ATRASO: uma data por mês vencido (a cada 30 dias a mais, acrescenta outra)
+const pad = (n: number) => String(n).padStart(2, "0");
+// Soma k meses mantendo o dia (ex.: 05/08 → 05/09 → 05/10); ajusta para o último dia do mês se preciso
+export const addMonths = (iso: string, k: number): string => {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const tgt = new Date(y, m - 1 + k, 1);
+  const last = new Date(tgt.getFullYear(), tgt.getMonth() + 1, 0).getDate();
+  return `${tgt.getFullYear()}-${pad(tgt.getMonth() + 1)}-${pad(Math.min(d, last))}`;
+};
+const hojeISO = () => {
+  const t = new Date();
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+};
+
+// Mensagem de JUROS EM ATRASO contando desde o início (data do empréstimo):
+// cada mês completo (30, 60, 90 dias…) = 1 mês de juros; dias que sobram = juros proporcionais ao dia.
 // comCapital = true → soma o capital e mostra o total a pagar (juros + capital)
 export const buildAtrasoMsg = (
   nome: string,
@@ -47,24 +68,32 @@ export const buildAtrasoMsg = (
   const L: string[] = [`⚠️ *Atenção ${nome}*`, "━━━━━━━━━━━━━━━━", "🚨 *JUROS EM ATRASO*"];
   let totalGeral = 0;
   itens.forEach((it, i) => {
-    const datas: string[] = [];
-    let d = it.vencimento.slice(0, 10);
-    while (diasDesde(d) > 0 && datas.length < 24) {
-      datas.push(d);
-      d = shiftVencimento(d, 30);
+    const inicio = (it.inicio || it.vencimento).slice(0, 10);
+    const meses: string[] = [];
+    for (let k = 1; k <= 120; k++) {
+      const d = addMonths(inicio, k);
+      if (diasDesde(d) < 0) break;
+      meses.push(d);
     }
-    const total = Math.round(it.jurosMes * datas.length * 100) / 100;
+    const ultimo = meses.length ? meses[meses.length - 1] : inicio;
+    const resto = Math.max(0, diasDesde(ultimo));
+    const proporcional = Math.round((it.jurosMes / 30) * resto * 100) / 100;
+    const total = Math.round((it.jurosMes * meses.length + proporcional) * 100) / 100;
     totalGeral += total;
     if (itens.length > 1) {
       if (i > 0) L.push("");
       L.push(`📄 *${it.titulo || `Item ${i + 1}`}*`);
     }
     L.push(`💵 *Juros do mês:* ${formatBRL(it.jurosMes)}`);
+    if (it.inicio && it.inicio.slice(0, 10) !== it.vencimento.slice(0, 10))
+      L.push(`📅 *${it.inicioLabel || "Data do empréstimo"}:* ${isoToBrDate(inicio)}`);
     L.push(`📅 *Vencimento:* ${isoToBrDate(it.vencimento)}`);
-    L.push(`⏰ *Dias em Atraso:* ${diasDesde(it.vencimento)}`);
+    L.push(`⏰ *Dias corridos:* ${diasDesde(inicio)} (desde ${isoToBrDate(inicio)})`);
     L.push("📊 *JUROS EM ABERTO:*");
-    for (const dt of datas) L.push(`❌ ${isoToBrDate(dt)} - Em Atraso (${diasDesde(dt)}d)`);
-    L.push(`💵 *Total:* ${formatBRL(total)}`);
+    meses.forEach((dt, k) => L.push(`❌ ${isoToBrDate(dt)} - ${(k + 1) * 30} dias - ${formatBRL(it.jurosMes)}`));
+    if (resto > 0)
+      L.push(`⏳ ${isoToBrDate(hojeISO())} - +${resto} dias (proporcional) - ${formatBRL(proporcional)}`);
+    L.push(`💵 *Total juros até ${isoToBrDate(hojeISO())}:* ${formatBRL(total)}`);
     if (comCapital) {
       const cap = it.capital || 0;
       L.push(`🏦 *Capital:* ${formatBRL(cap)}`);
