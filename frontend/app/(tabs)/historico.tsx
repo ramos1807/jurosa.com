@@ -37,12 +37,19 @@ type DividaItem = {
   observacao?: string;
 };
 
-type Categoria = "todos" | "hoje" | "atrasado" | "avencer";
+type Categoria = "todos" | "hoje" | "atrasado" | "semana" | "avencer";
 const categoriaDe = (it: DividaItem): Exclude<Categoria, "todos"> =>
-  it.vencido ? "atrasado" : it.dias_para_vencer === 0 ? "hoje" : "avencer";
+  it.vencido
+    ? "atrasado"
+    : it.dias_para_vencer === 0
+    ? "hoje"
+    : it.dias_para_vencer <= 7
+    ? "semana"
+    : "avencer";
 const CATS: { key: Exclude<Categoria, "todos">; label: string; color: string }[] = [
   { key: "hoje", label: "Vence hoje", color: colors.warning },
   { key: "atrasado", label: "Atrasado", color: colors.danger },
+  { key: "semana", label: "7 dias", color: colors.yellow },
   { key: "avencer", label: "A vencer", color: colors.primary },
 ];
 
@@ -82,6 +89,7 @@ export default function Historico() {
     const acc: Record<Exclude<Categoria, "todos">, { qtd: number; total: number }> = {
       hoje: { qtd: 0, total: 0 },
       atrasado: { qtd: 0, total: 0 },
+      semana: { qtd: 0, total: 0 },
       avencer: { qtd: 0, total: 0 },
     };
     for (const it of itemsBusca) {
@@ -156,7 +164,13 @@ export default function Historico() {
           {cat === "todos" ? "Total a receber hoje · com juros e atraso" : `${CATS.find((c) => c.key === cat)?.label} · toque de novo para ver todos`}
         </Text>
         <Text style={[styles.summaryValue, { color: colors.primary }]} testID="total-hoje">
-          {formatBRL(cat === "todos" ? data?.total_hoje ?? 0 : cats[cat].total)}
+          {formatBRL(
+            cat !== "todos"
+              ? cats[cat].total
+              : query.trim()
+              ? Object.values(cats).reduce((a, c) => a + c.total, 0)
+              : data?.total_hoje ?? 0,
+          )}
         </Text>
       </View>
 
@@ -317,8 +331,8 @@ const styles = StyleSheet.create({
   secHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderLeftWidth: 3, paddingLeft: space.sm, paddingVertical: 4, marginTop: space.sm },
   secTitle: { fontSize: 13, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
   secTotal: { fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
-  catRow: { flexDirection: "row", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
-  catCard: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderRadius: radius.lg, padding: space.sm, minHeight: 72 },
+  catRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
+  catCard: { flexBasis: "47%", flexGrow: 1, backgroundColor: colors.surface, borderWidth: 1, borderRadius: radius.lg, padding: space.sm, minHeight: 64 },
   catLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
   catQtd: { color: colors.textTertiary, fontSize: 11, marginTop: 2 },
   catTotal: { fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 4 },

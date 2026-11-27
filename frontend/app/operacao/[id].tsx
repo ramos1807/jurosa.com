@@ -695,7 +695,7 @@ export default function OperacaoDetalhe() {
                           {isRolagem ? (
                             <>
                               <Text style={{ color: p.pagar_agora ? colors.primary : colors.warning, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
-                                {p.pagar_agora ? "💰" : "⏳"} +{p.dias}d · {formatBRL(p.valor)} {p.pagar_agora ? "(pago)" : "(no final)"}
+                                {p.pagar_agora ? "🔄 Renovação paga" : "⏳ Renovação · a receber"} +{p.dias}d · {formatBRL(p.valor)}
                               </Text>
                               <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
                                 {isoToBrDate(p.data)} · Venc {p.vencimento_anterior ? isoToBrDate(p.vencimento_anterior) : "?"} → {p.vencimento_novo ? isoToBrDate(p.vencimento_novo) : "?"}
@@ -704,7 +704,7 @@ export default function OperacaoDetalhe() {
                           ) : (
                             <>
                               <Text style={{ color: colors.primary, fontFamily: "monospace", fontSize: 13, fontWeight: "700" }}>
-                                {formatBRL(p.valor)}
+                                💵 Juros · {formatBRL(p.valor)}
                               </Text>
                               <Text style={{ color: colors.textTertiary, fontSize: 10, marginTop: 2 }}>
                                 Pago em {isoToBrDate(p.data)}
@@ -714,30 +714,30 @@ export default function OperacaoDetalhe() {
                           )}
                         </View>
                         <TouchableOpacity
-                          onPress={() => {
-                            Alert.alert(
-                              isRolagem ? "Desfazer prorrogação?" : "Apagar este recebimento?",
-                              isRolagem
-                                ? `Vai voltar o vencimento para ${p.vencimento_anterior ? isoToBrDate(p.vencimento_anterior) : "anterior"} e estornar ${formatBRL(p.valor)} do ${p.pagar_agora ? "caixa" : "juros pendente"}.`
-                                : "Vai estornar o valor recebido.",
-                              [
-                                { text: "Cancelar", style: "cancel" },
-                                {
-                                  text: isRolagem ? "Desfazer" : "Apagar",
-                                  style: "destructive",
-                                  onPress: async () => {
-                                    try {
-                                      const next = await api.deletePagamentoCheque(op.id, i, pi);
-                                      setOp(next);
-                                    } catch (e: any) {
-                                      Alert.alert("Erro", e?.message ?? "Falha ao apagar");
-                                    }
-                                  },
-                                },
-                              ],
-                            );
+                          onPress={async () => {
+                            const titulo = isRolagem ? "Desfazer prorrogação?" : "Apagar este recebimento?";
+                            const msg = isRolagem
+                              ? `Vai voltar o vencimento para ${p.vencimento_anterior ? isoToBrDate(p.vencimento_anterior) : "anterior"} e estornar ${formatBRL(p.valor)} do ${p.pagar_agora ? "caixa" : "juros pendente"}.`
+                              : "Vai estornar o valor recebido.";
+                            const apagar = async () => {
+                              try {
+                                const next = await api.deletePagamentoCheque(op.id, i, pi);
+                                setOp(next);
+                              } catch (e: any) {
+                                Alert.alert("Erro", e?.message ?? "Falha ao apagar");
+                              }
+                            };
+                            if (Platform.OS === "web") {
+                              if (window.confirm(`${titulo}\n\n${msg}`)) await apagar();
+                              return;
+                            }
+                            Alert.alert(titulo, msg, [
+                              { text: "Cancelar", style: "cancel" },
+                              { text: isRolagem ? "Desfazer" : "Apagar", style: "destructive", onPress: apagar },
+                            ]);
                           }}
                           testID={`del-pg-cheque-${i}-${pi}`}
+                          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                         >
                           <Ionicons name="trash-outline" size={18} color={colors.danger} />
                         </TouchableOpacity>

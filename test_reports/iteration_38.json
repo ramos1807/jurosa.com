@@ -1,0 +1,35 @@
+{
+  "summary": "Frontend-only test (web preview, 390x844, localStorage seeded with the new /app/tests/hist_semana_seed.js; browser date 2026-11-27). Seed: hist_seed.js plus loans due today (eH) and in 3 days (eS), cheques due in 7 days (444) and 8 days (555), loan eL with the 4 history types, and cheque op o5 with paid rolagem, unpaid rolagem and juros. All 5 requested features work. (1) Category logic is correct. Vence hoje 1 = 1.050. Atrasado 3 = 4.315 (eB 2.400 + ch111 1.025 + ch333 890). 7 dias 2 = 1.450 (eS 1.050 + ch444 400; the 7-day boundary is included). A vencer 6 = 7.380 (8 days and up). The four add up to 14.195, which equals total-hoje. (2) Sections appear in the order hoje, atrasado, semana, avencer, and each header total matches its card. Tapping a card filters to that section only, the summary label changes to '<cat> · toque de novo', and tapping again shows all 4 sections. (3) Loan history labels are right: 💵 Juros, 🔄 Renovação paga, ⏳ Renovação · a receber (amber, 'Lançada em'), ✅ Quitação. (4) Deleting the Juros entry on web opens window.confirm. Dismiss keeps all 4 rows. Accept removes the row, Juros hoje goes from 250 to 350 (+100), total from 3.250 to 3.350, stored juros_pago from 400 to 300, and the change survives a reload. (5) Cheque history shows '🔄 Renovação paga +30d', '⏳ Renovação · a receber +15d' and '💵 Juros · R$ 15,00'. One UI bug: at 390px the 4 cards truncate the totals ('R$ 1.05…', 'R$ 4.31…') and the 'VENCE H…' label. adjustsFontSizeToFit does nothing on web. No page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Histórico category cards (catTotal / catLabel)", "issue": "At 390px each card is 83.5px wide and has 65.5px for content. The totals render as 'R$ 1.05…', 'R$ 4.31…', 'R$ 1.45…', 'R$ 7.38…' (scrollWidth 77 > clientWidth 66), so the main number on each card cannot be read. The 'Vence hoje' label is also cut to 'VENCE H…' (76 > 66). adjustsFontSizeToFit is ignored by react-native-web and only works on iOS. Values ≥ R$ 10.000 will be cut on native Android too. Fix: smaller font (≈11–12) or a compact format (e.g. 'R$ 4,3 mil'), let the total wrap to 2 lines, use 2x2 cards, or shorten the label to 'Hoje'. Reference: /app/frontend/app/(tabs)/historico.tsx:153-157, 329-332", "testID": "cat-total-hoje / cat-total-atrasado / cat-total-semana / cat-total-avencer", "priority": "HIGH"},
+      {"component": "Histórico total-hoje with search", "issue": "When a search is active (e.g. 'TEST_Outro'), the 4 cards show filtered totals (1.050 + 1.025 + 1.050 + 1.420 = 4.545). The 'Total a receber hoje' box still shows the unfiltered data.total_hoje (14.195), so the cards no longer add up to the total. Fix: use the sum of cats[*].total (or the filtered sum of valor_hoje) when query is non-empty. Reference: historico.tsx:167", "testID": "total-hoje", "priority": "LOW"},
+      {"component": "Cheque HISTÓRICO delete (operacao/[id].tsx)", "issue": "On web, tapping del-pg-cheque-0-2 does nothing: no dialog appears and the row stays (3 rows, 3 stored). It uses Alert.alert with buttons, which is a no-op on react-native-web. The loan screen has the same fix (window.confirm when Platform.OS==='web'), but this screen was not updated. This was not a requested feature. Reference: /app/frontend/app/operacao/[id].tsx:716-738", "testID": "del-pg-cheque-<i>-<pi>", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Loan / cheque history", "issues": ["The trash buttons del-pg-<i> and del-pg-cheque-* have an 18x20px touch target, below the 44px minimum. Add hitSlop or padding."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/hist_semana_seed.js"],
+  "action_items": [
+    "Fix truncation of the 4 Histórico cards at 390px: totals and the 'Vence hoje' label are cut. Do not rely on adjustsFontSizeToFit (web/Android). Use a smaller font, wrapping, a compact format or a 2x2 layout.",
+    "When the Histórico search is active, make total-hoje show the filtered sum so it matches the cards.",
+    "operacao/[id].tsx cheque history delete: add the Platform.OS==='web' window.confirm path, as done in emprestimo/[id].tsx.",
+    "Add hitSlop to the history trash buttons (18x20 touch target)."
+  ],
+  "critical_code_review_comments": [
+    "deletePagamentoEmprestimo on a 'quitacao' entry only subtracts juros_pago. It does not reopen the loan or reverse the quitação caixa entry, so deleting a quitação row leaves status 'quitado'. This is an edge case; consider blocking it or routing it to reabrir.",
+    "emprestimo/[id].tsx (1116 lines), operacao/[id].tsx (1206) and localdb.ts (2220) are over 700 lines.",
+    "historico.tsx line 107 comment still says 'Vence hoje → Atrasado → A vencer' and does not mention 7 dias. Cosmetic."
+  ],
+  "updated_files": ["/app/frontend/app/emprestimo/[id].tsx (added testID=\"emp-juros-hoje\" to the hero Juros hoje value)", "/app/tests/hist_semana_seed.js (new seed)"],
+  "success_rate": {"backend": "N/A", "frontend": "5/5 requested features work as specified. 1 HIGH layout bug (card text truncated at 390px)."},
+  "seed_data_creation": "Web preview localStorage only, via /app/tests/hist_semana_seed.js. All records use the TEST_ prefix and the seed resets localStorage first.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "localStorage is reset on every browser_automation call, so run page.evaluate(open('/app/tests/hist_semana_seed.js').read()) each time. Expected values: hoje 1.050 | atrasado 4.315 | 7 dias 1.450 | a vencer 7.380 | total 14.195. Loan TEST_eL: emp-juros-hoje 250, and after del-pg-0 it is 350. Cheque op TEST_o5 has 3 history rows. SectionList virtualizes, so scroll before counting divida-* rows.",
+  "rca_of_issue": "Card truncation: catCard uses flex:1 across 4 columns, which leaves about 65px of content width at 390px. catTotal is 14px monospace with numberOfLines={1}. adjustsFontSizeToFit is iOS-only and does nothing on web/Android, so the text gets an ellipsis instead of shrinking."
+}

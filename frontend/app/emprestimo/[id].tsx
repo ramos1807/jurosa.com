@@ -526,7 +526,7 @@ export default function EmprestimoDetalhe() {
             </View>
             <View>
               <Text style={styles.heroLabel}>{isOpen ? "Juros hoje" : "Juros recebidos"}</Text>
-              <Text style={[styles.heroSmall, { color: colors.primary }]}>{formatBRL(isOpen ? totalComJuros.juros_hoje : emp.juros_pago || 0)}</Text>
+              <Text style={[styles.heroSmall, { color: colors.primary }]} testID="emp-juros-hoje">{formatBRL(isOpen ? totalComJuros.juros_hoje : emp.juros_pago || 0)}</Text>
             </View>
             <View>
               <Text style={styles.heroLabel}>Prazo</Text>
@@ -621,37 +621,49 @@ export default function EmprestimoDetalhe() {
 
         {Array.isArray((emp as any).juros_pagamentos) && (emp as any).juros_pagamentos.length > 0 && (
           <View style={styles.card}>
-            <Text style={styles.section}>HISTÓRICO DE JUROS RECEBIDOS</Text>
-            {(emp as any).juros_pagamentos.map((pg: any, i: number) => (
-              <View key={i} style={styles.pgRow}>
+            <Text style={styles.section}>HISTÓRICO DE JUROS</Text>
+            {(emp as any).juros_pagamentos.map((pg: any, i: number) => {
+              const aReceber = pg.tipo === "rolagem" && !pg.pagar_agora;
+              const tipo =
+                pg.tipo === "quitacao"
+                  ? "✅ Quitação"
+                  : pg.tipo === "rolagem"
+                  ? aReceber ? "⏳ Renovação · a receber" : "🔄 Renovação paga"
+                  : "💵 Juros";
+              return (
+              <View key={i} style={styles.pgRow} testID={`pg-row-${i}`}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.pgValor}>{formatBRL(pg.valor)}</Text>
-                  <Text style={styles.pgData}>Recebido em {isoToBrDate(pg.data)}</Text>
+                  <Text style={{ color: aReceber ? colors.warning : colors.textSecondary, fontSize: 11, fontWeight: "700" }}>{tipo}</Text>
+                  <Text style={[styles.pgValor, aReceber && { color: colors.warning }]}>{formatBRL(pg.valor)}</Text>
+                  <Text style={styles.pgData}>{aReceber ? "Lançada em" : "Recebido em"} {isoToBrDate(pg.data)}</Text>
                 </View>
                 <TouchableOpacity
-                  onPress={() => {
-                    Alert.alert("Apagar este recebimento?", "Vai estornar este pagamento e diminuir o juros recebido.", [
+                  onPress={async () => {
+                    const apagar = async () => {
+                      try {
+                        const updated = await api.deletePagamentoEmprestimo(emp.id, i);
+                        setEmp(updated as any);
+                      } catch (e: any) {
+                        Alert.alert("Erro", e?.message ?? "Falha ao apagar recebimento");
+                      }
+                    };
+                    if (Platform.OS === "web") {
+                      if (window.confirm("Apagar este lançamento? Vai estornar o valor dos juros.")) await apagar();
+                      return;
+                    }
+                    Alert.alert("Apagar este lançamento?", "Vai estornar o valor dos juros.", [
                       { text: "Cancelar", style: "cancel" },
-                      {
-                        text: "Apagar",
-                        style: "destructive",
-                        onPress: async () => {
-                          try {
-                            const updated = await api.deletePagamentoEmprestimo(emp.id, i);
-                            setEmp(updated as any);
-                          } catch (e: any) {
-                            Alert.alert("Erro", e?.message ?? "Falha ao apagar recebimento");
-                          }
-                        },
-                      },
+                      { text: "Apagar", style: "destructive", onPress: apagar },
                     ]);
                   }}
                   testID={`del-pg-${i}`}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 >
                   <Ionicons name="trash-outline" size={18} color={colors.danger} />
                 </TouchableOpacity>
               </View>
-            ))}
+              );
+            })}
           </View>
         )}
 
