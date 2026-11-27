@@ -37,6 +37,15 @@ type DividaItem = {
   observacao?: string;
 };
 
+type Categoria = "todos" | "hoje" | "atrasado" | "avencer";
+const categoriaDe = (it: DividaItem): Exclude<Categoria, "todos"> =>
+  it.vencido ? "atrasado" : it.dias_para_vencer === 0 ? "hoje" : "avencer";
+const CATS: { key: Exclude<Categoria, "todos">; label: string; color: string }[] = [
+  { key: "hoje", label: "Vence hoje", color: colors.warning },
+  { key: "atrasado", label: "Atrasado", color: colors.danger },
+  { key: "avencer", label: "A vencer", color: colors.primary },
+];
+
 export default function Historico() {
   const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
@@ -51,13 +60,14 @@ export default function Historico() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
+  const [cat, setCat] = useState<Categoria>("todos");
 
   // Pré-popula a busca quando navega via ?q=Nome (ex.: vindo da tela Devedores)
   useEffect(() => {
     if (params?.q && typeof params.q === "string") setQuery(params.q);
   }, [params?.q]);
 
-  const itemsFiltrados = useMemo(() => {
+  const itemsBusca = useMemo(() => {
     if (!data?.items) return [];
     const q = query.trim().toLowerCase();
     if (!q) return data.items;
@@ -66,6 +76,26 @@ export default function Historico() {
       (it.observacao || "").toLowerCase().includes(q),
     );
   }, [data, query]);
+
+  // Totais por categoria (soma do valor de hoje de todos os contratos da categoria)
+  const cats = useMemo(() => {
+    const acc: Record<Exclude<Categoria, "todos">, { qtd: number; total: number }> = {
+      hoje: { qtd: 0, total: 0 },
+      atrasado: { qtd: 0, total: 0 },
+      avencer: { qtd: 0, total: 0 },
+    };
+    for (const it of itemsBusca) {
+      const c = acc[categoriaDe(it)];
+      c.qtd += 1;
+      c.total += it.valor_hoje ?? it.valor ?? 0;
+    }
+    return acc;
+  }, [itemsBusca]);
+
+  const itemsFiltrados = useMemo(
+    () => (cat === "todos" ? itemsBusca : itemsBusca.filter((it) => categoriaDe(it) === cat)),
+    [itemsBusca, cat],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -94,23 +124,31 @@ export default function Historico() {
         </Text>
       </View>
 
-      <View style={styles.summary}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.summaryLabel}>Total em aberto</Text>
-          <Text style={styles.summaryValue}>{formatBRL(data?.total_aberto ?? 0)}</Text>
-        </View>
-        <View style={styles.summaryDivider} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.summaryLabel}>Vencido c/ juros</Text>
-          <Text style={[styles.summaryValue, { color: colors.danger }]} testID="total-vencido">
-            {formatBRL(data?.total_vencido ?? 0)}
-          </Text>
-        </View>
+      <View style={styles.catRow}>
+        {CATS.map((c) => {
+          const on = cat === c.key;
+          return (
+            <TouchableOpacity
+              key={c.key}
+              style={[styles.catCard, { borderColor: on ? c.color : colors.border }, on && { backgroundColor: c.color + "1A" }]}
+              onPress={() => setCat(on ? "todos" : c.key)}
+              testID={`cat-${c.key}`}
+            >
+              <Text style={[styles.catLabel, { color: c.color }]} numberOfLines={1}>{c.label}</Text>
+              <Text style={styles.catQtd}>{cats[c.key].qtd} contrato(s)</Text>
+              <Text style={[styles.catTotal, { color: c.color }]} numberOfLines={1} adjustsFontSizeToFit testID={`cat-total-${c.key}`}>
+                {formatBRL(cats[c.key].total)}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
       <View style={styles.hojeBox}>
-        <Text style={styles.summaryLabel}>A receber hoje · com juros e atraso</Text>
+        <Text style={styles.summaryLabel}>
+          {cat === "todos" ? "Total a receber hoje · com juros e atraso" : `${CATS.find((c) => c.key === cat)?.label} · toque de novo para ver todos`}
+        </Text>
         <Text style={[styles.summaryValue, { color: colors.primary }]} testID="total-hoje">
-          {formatBRL(data?.total_hoje ?? 0)}
+          {formatBRL(cat === "todos" ? data?.total_hoje ?? 0 : cats[cat].total)}
         </Text>
       </View>
 
@@ -258,6 +296,11 @@ const styles = StyleSheet.create({
     padding: space.lg,
     alignItems: "center",
   },
+  catRow: { flexDirection: "row", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
+  catCard: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderRadius: radius.lg, padding: space.sm, minHeight: 72 },
+  catLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
+  catQtd: { color: colors.textTertiary, fontSize: 11, marginTop: 2 },
+  catTotal: { fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 4 },
   summaryDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: space.md, height: 30 },
   hojeBox: {
     marginHorizontal: space.lg,
