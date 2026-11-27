@@ -3,7 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
@@ -96,6 +96,14 @@ export default function Historico() {
     () => (cat === "todos" ? itemsBusca : itemsBusca.filter((it) => categoriaDe(it) === cat)),
     [itemsBusca, cat],
   );
+  // Contratos separados por categoria: Vence hoje → Atrasado → A vencer
+  const secoes = useMemo(
+    () =>
+      CATS.map((c) => ({ ...c, data: itemsFiltrados.filter((it) => categoriaDe(it) === c.key) })).filter(
+        (s) => s.data.length > 0,
+      ),
+    [itemsFiltrados],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -176,11 +184,21 @@ export default function Historico() {
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
       ) : (
-        <FlatList
-          data={itemsFiltrados}
+        <SectionList
+          sections={secoes}
           keyExtractor={(it) => it.id}
+          stickySectionHeadersEnabled={false}
           contentContainerStyle={{ padding: space.lg, paddingBottom: 100 }}
           ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+          renderSectionHeader={({ section }) => (
+            <View style={[styles.secHeader, { borderLeftColor: section.color }]} testID={`sec-${section.key}`}>
+              <Text style={[styles.secTitle, { color: section.color }]}>
+                {section.label} · {section.data.length}
+              </Text>
+              <Text style={[styles.secTotal, { color: section.color }]}>{formatBRL(cats[section.key].total)}</Text>
+            </View>
+          )}
+          SectionSeparatorComponent={() => <View style={{ height: space.sm }} />}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -296,6 +314,9 @@ const styles = StyleSheet.create({
     padding: space.lg,
     alignItems: "center",
   },
+  secHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderLeftWidth: 3, paddingLeft: space.sm, paddingVertical: 4, marginTop: space.sm },
+  secTitle: { fontSize: 13, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
+  secTotal: { fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
   catRow: { flexDirection: "row", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
   catCard: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderRadius: radius.lg, padding: space.sm, minHeight: 72 },
   catLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
