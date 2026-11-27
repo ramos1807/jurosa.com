@@ -37,8 +37,8 @@ type DividaItem = {
   observacao?: string;
 };
 
-type Categoria = "todos" | "hoje" | "atrasado" | "semana" | "avencer";
-const categoriaDe = (it: DividaItem): Exclude<Categoria, "todos"> =>
+type Categoria = "hoje" | "atrasado" | "semana" | "avencer";
+const categoriaDe = (it: DividaItem): Categoria =>
   it.vencido
     ? "atrasado"
     : it.dias_para_vencer === 0
@@ -46,7 +46,7 @@ const categoriaDe = (it: DividaItem): Exclude<Categoria, "todos"> =>
     : it.dias_para_vencer <= 7
     ? "semana"
     : "avencer";
-const CATS: { key: Exclude<Categoria, "todos">; label: string; color: string }[] = [
+const CATS: { key: Categoria; label: string; color: string }[] = [
   { key: "hoje", label: "Vence hoje", color: colors.warning },
   { key: "atrasado", label: "Atrasado", color: colors.danger },
   { key: "semana", label: "7 dias", color: colors.yellow },
@@ -67,7 +67,6 @@ export default function Historico() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
-  const [cat, setCat] = useState<Categoria>("todos");
 
   // Pré-popula a busca quando navega via ?q=Nome (ex.: vindo da tela Devedores)
   useEffect(() => {
@@ -86,7 +85,7 @@ export default function Historico() {
 
   // Totais por categoria (soma do valor de hoje de todos os contratos da categoria)
   const cats = useMemo(() => {
-    const acc: Record<Exclude<Categoria, "todos">, { qtd: number; total: number }> = {
+    const acc: Record<Categoria, { qtd: number; total: number }> = {
       hoje: { qtd: 0, total: 0 },
       atrasado: { qtd: 0, total: 0 },
       semana: { qtd: 0, total: 0 },
@@ -100,10 +99,7 @@ export default function Historico() {
     return acc;
   }, [itemsBusca]);
 
-  const itemsFiltrados = useMemo(
-    () => (cat === "todos" ? itemsBusca : itemsBusca.filter((it) => categoriaDe(it) === cat)),
-    [itemsBusca, cat],
-  );
+  const itemsFiltrados = itemsBusca;
   // Contratos separados por categoria: Vence hoje → Atrasado → A vencer
   const secoes = useMemo(
     () =>
@@ -140,37 +136,10 @@ export default function Historico() {
         </Text>
       </View>
 
-      <View style={styles.catRow}>
-        {CATS.map((c) => {
-          const on = cat === c.key;
-          return (
-            <TouchableOpacity
-              key={c.key}
-              style={[styles.catCard, { borderColor: on ? c.color : colors.border }, on && { backgroundColor: c.color + "1A" }]}
-              onPress={() => setCat(on ? "todos" : c.key)}
-              testID={`cat-${c.key}`}
-            >
-              <Text style={[styles.catLabel, { color: c.color }]} numberOfLines={1}>{c.label}</Text>
-              <Text style={styles.catQtd}>{cats[c.key].qtd} contrato(s)</Text>
-              <Text style={[styles.catTotal, { color: c.color }]} numberOfLines={1} adjustsFontSizeToFit testID={`cat-total-${c.key}`}>
-                {formatBRL(cats[c.key].total)}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
       <View style={styles.hojeBox}>
-        <Text style={styles.summaryLabel}>
-          {cat === "todos" ? "Total a receber hoje · com juros e atraso" : `${CATS.find((c) => c.key === cat)?.label} · toque de novo para ver todos`}
-        </Text>
+        <Text style={styles.summaryLabel}>Total a receber hoje · com juros e atraso</Text>
         <Text style={[styles.summaryValue, { color: colors.primary }]} testID="total-hoje">
-          {formatBRL(
-            cat !== "todos"
-              ? cats[cat].total
-              : query.trim()
-              ? Object.values(cats).reduce((a, c) => a + c.total, 0)
-              : data?.total_hoje ?? 0,
-          )}
+          {formatBRL(query.trim() ? Object.values(cats).reduce((a, c) => a + c.total, 0) : data?.total_hoje ?? 0)}
         </Text>
       </View>
 
@@ -331,11 +300,6 @@ const styles = StyleSheet.create({
   secHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderLeftWidth: 3, paddingLeft: space.sm, paddingVertical: 4, marginTop: space.sm },
   secTitle: { fontSize: 13, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
   secTotal: { fontFamily: "monospace", fontSize: 14, fontWeight: "700" },
-  catRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
-  catCard: { flexBasis: "47%", flexGrow: 1, backgroundColor: colors.surface, borderWidth: 1, borderRadius: radius.lg, padding: space.sm, minHeight: 64 },
-  catLabel: { fontSize: 11, fontWeight: "800", letterSpacing: 0.5, textTransform: "uppercase" },
-  catQtd: { color: colors.textTertiary, fontSize: 11, marginTop: 2 },
-  catTotal: { fontFamily: "monospace", fontSize: 14, fontWeight: "700", marginTop: 4 },
   summaryDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: space.md, height: 30 },
   hojeBox: {
     marginHorizontal: space.lg,
