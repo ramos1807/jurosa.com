@@ -1,0 +1,37 @@
+{
+  "summary": "Frontend-only test of the new /juros-recebidos screen (web preview, 390x844, browser date 2026-11-27, localStorage seeded with the new /app/tests/juros_extrato_seed.js). Seed: 3 clients (TEST_Ana, TEST_Bruno, 'TEST_Caio & <Cia>') with juros in Sep, Oct and Nov 2026, from loan juros, a paid renovação, a quitação, a cheque recebido and cheque juros pagos, plus one unpaid rolagem (70) that must be left out. All requested flows PASS. (1) The Painel card card-juros-consolidado opens /juros-recebidos. (2) Por mês: Nov total is R$ 340,00 (3 items: 40+200+100), Oct R$ 145,00 (80+50+15), Sep R$ 25,50. Aug and Dec show R$ 0,00 with 'Nenhum juros recebido neste mês' and no PDF button. mes-anterior and mes-proximo work. extrato-total always equals the sum of the extrato-item rows. The unpaid rolagem is correctly left out. The 'Por cliente' summary box only shows when the month has more than one client. Tapping TEST_Bruno in that box switches to client mode with Bruno: total R$ 280,00, Nov 200 and Oct 80. (3) Por cliente: the list is alphabetical with totals (Ana 175,50, Bruno 280,00, Caio 55,00). busca-cliente ignores case and trims spaces ('ana', '  CAIO '). A search with no match shows the empty message. Ana's detail has 3 month headers with correct subtotals, each item shows origin and date, and the order is newest first. 'Trocar cliente' and back-btn both return to the list. back-btn in month mode returns to the Painel. (4) PDF on web opens about:blank with the HTML: h1 'Extrato de juros recebidos', h2 with the month or 'Cliente: X', the total box, the 'Por cliente' table (only when there is more than one client), and tables per month with Data/Cliente/Origem/Juros. All values are correct. HTML is escaped ('&amp; &lt;Cia&gt;'). No page errors or crashes. With no data, both tabs show empty states and no PDF button. Only minor issues were found. No deprecated Expo packages are used here (expo-print ~15.0.8 and expo-sharing ~14.0.8 are OK).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "back-btn on deep link", "issue": "If /juros-recebidos is opened directly (no navigation history, e.g. after a web refresh), router.back() does nothing and the user is stuck. Use router.canGoBack() ? router.back() : router.replace('/'). Reference: app/juros-recebidos.tsx:136", "testID": "back-btn", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "juros-recebidos", "issues": [
+        "The client rows in the 'Por cliente' summary box (month mode) are only about 22px tall, below the 44px touch target, and have no testID. Add minHeight 44 and testID='resumo-cliente-item'. Reference: juros-recebidos.tsx:183",
+        "The 'Trocar cliente' link is only about 16px tall and has no testID. Add padding/hitSlop to reach 44px and testID='trocar-cliente'. Reference: juros-recebidos.tsx:225",
+        "Tabs have minHeight 40, slightly below 44."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/tests/juros_extrato_seed.js"],
+  "action_items": [
+    "LOW: back-btn fallback when there is no history: router.canGoBack() ? back() : replace('/').",
+    "LOW: Add testIDs and 44px touch targets to the 'Por cliente' summary rows and to the 'Trocar cliente' link.",
+    "LOW: gerarPdf calls the async sharePdf without await or catch. On native, a failure in printToFileAsync or shareAsync becomes an unhandled promise rejection with no user feedback. Wrap it in try/catch and show an Alert.",
+    "OPTIONAL: On web, if the popup is blocked (window.open returns null), sharePdf silently does nothing. Show a message, or call w.print() after writing so the user can save it as PDF directly."
+  ],
+  "critical_code_review_comments": [
+    "Clients are grouped by name (i.nome), not client_id. Two different clients with the same name would be merged in the 'Por cliente' list and the PDF.",
+    "The PDF HTML has no <title>, and expo-print produces a random file name on native. Consider adding <title> and/or renaming the file (expo-file-system) to e.g. 'Juros_Novembro_2026.pdf' for WhatsApp sharing.",
+    "The month list inside client mode is built from all months in resumoMensal. This is correct, but it depends on resumoMensal returning every month with no limit. Verified for 3 months."
+  ],
+  "updated_files": ["/app/tests/juros_extrato_seed.js (new test seed only)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% of requested flows (3 minor UX issues)"},
+  "seed_data_creation": "localStorage only, through /app/tests/juros_extrato_seed.js (it clears localStorage in the test browser context). No backend or Mongo data was touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run page.evaluate(open('/app/tests/juros_extrato_seed.js').read()) on every browser_automation call (localStorage resets). Expected values: Nov 340 (Bruno 200, Ana 100, Caio 40); Oct 145; Sep 25,50; client totals Ana 175,50, Bruno 280, Caio 55. The PDF popup is captured with page.context.expect_page(). Popup screenshots must use a .jpeg path. Note: the Painel 'Recebido' value with this seed (565,50) differs from the extrato sum (510,50) only because the seed's juros_pago field includes the unpaid rolagem (70) and leaves out the cheque juros 15. This is a seed artifact, not an app bug.",
+  "rca_of_issue": ""
+}

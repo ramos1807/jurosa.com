@@ -57,3 +57,7 @@ App mobile completo para gestão de troca de cheques, empréstimos e caixa. Uso 
 
 ## Deploy
 APK/AAB gerado via Emergent Publish para instalar direto no Android. Backend deployed é desnecessário — pode ser desligado para economizar créditos.
+
+## Extrato de juros recebidos (iteração 39)
+- Tela /juros-recebidos: abas "Por mês" (navegação de mês, total, resumo por cliente, lançamentos) e "Por cliente" (busca, total geral, juros mês a mês).
+- Botão PDF gera extrato (mês ou cliente) e abre o compartilhar (WhatsApp); no navegador abre nova aba.

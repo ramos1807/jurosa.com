@@ -10,13 +10,19 @@ export async function sharePdf(html: string, dialogTitle: string) {
     if (w) {
       w.document.write(html);
       w.document.close();
+    } else {
+      (globalThis as any).alert?.("Permita abrir janelas (pop-up) para ver o PDF.");
     }
     return;
   }
-  const { uri } = await Print.printToFileAsync({ html });
-  if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle, UTI: "com.adobe.pdf" });
-  } else {
-    Alert.alert("PDF salvo", uri);
+  try {
+    const { uri } = await Print.printToFileAsync({ html });
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle, UTI: "com.adobe.pdf" });
+    } else {
+      Alert.alert("PDF salvo", uri);
+    }
+  } catch {
+    Alert.alert("Erro", "Não foi possível gerar ou compartilhar o PDF. Tente novamente.");
   }
 }
