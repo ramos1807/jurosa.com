@@ -394,7 +394,7 @@ export default function Dashboard() {
           {/* Juros Consolidado (Cheques + Empréstimos) */}
           <TouchableOpacity
             style={s.card}
-            onPress={() => router.push("/juros-mensal")}
+            onPress={() => router.push("/juros-recebidos")}
             testID="card-juros-consolidado"
             activeOpacity={0.85}
           >
